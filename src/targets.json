@@ -1,0 +1,47 @@
+{
+  "meta": {
+    "version": 1,
+    "updatedAt": "2026-12-23"
+  },
+  "targets": [
+    {
+      "id": "baidu",
+      "category": "clean",
+      "notes": "百度网盘：主程序自检重建 Run 键（机制 1）；服务删除",
+      "items": [
+        { "type": "process", "match": "exact", "pattern": "BaiduNetdisk" },
+        { "type": "process", "match": "exact", "pattern": "BaiduNetdiskHost" },
+        { "type": "process", "match": "exact", "pattern": "kernelUpdate" },
+        { "type": "process", "match": "exact", "pattern": "YunDetectService" },
+        { "type": "process", "match": "exact", "pattern": "YunUtilityService" },
+        { "type": "service", "match": "prefix", "pattern": "BaiduNetdisk", "action": "delete" },
+        { "type": "runkey", "match": "exact", "pattern": "BaiduYunGuanjia", "scope": "HKCU" }
+      ]
+    },
+    {
+      "id": "quark",
+      "category": "clean",
+      "notes": "夸克：双保险 Run 键 + 计划任务（机制 2，同组一次全删）+ 隐藏每小时任务；重开即重建",
+      "items": [
+        { "type": "process", "match": "exact", "pattern": "Quark" },
+        { "type": "process", "match": "exact", "pattern": "QuarkCloudDrive" },
+        { "type": "process", "match": "exact", "pattern": "QuarkUpdater" },
+        { "type": "service", "match": "prefix", "pattern": "QuarkUpdater", "action": "delete" },
+        { "type": "runkey", "match": "prefix", "pattern": "QuarkUpdaterTaskUser", "scope": "HKCU" },
+        { "type": "task", "match": "prefix", "pattern": "\\QuarkUpdaterUser\\", "scope": "taskpath" }
+      ]
+    },
+    {
+      "id": "wps",
+      "category": "clean",
+      "notes": "WPS：taskkill 前提示保存文档；任务按名正则；wpscloudsvr 禁用不删",
+      "items": [
+        { "type": "process", "match": "regex", "pattern": "^(wps|et|wpp|wpspdf|wpscloudsvr|promecefpluginhost|ksolaunch|wpscenter|wpsupdate|wpsnotify|wpscloudlaunch)$" },
+        { "type": "task", "match": "regex", "pattern": "^(Wps|KSO|Kingsoft)", "scope": "taskname" },
+        { "type": "service", "match": "exact", "pattern": "wpscloudsvr", "action": "disable" }
+      ]
+    }
+  ],
+  "selfOwned": [],
+  "reserved": []
+}
