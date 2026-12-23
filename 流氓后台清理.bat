@@ -1,4 +1,5 @@
 @echo off
+chcp 65001 >nul
 title 流氓后台一键清理（百度网盘 / 夸克 / WPS）
 net session >nul 2>&1
 if %errorlevel% neq 0 (

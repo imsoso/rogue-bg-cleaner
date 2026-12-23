@@ -1,7 +1,7 @@
-# 本仓库脚本编码规矩（详见 AGENTS.md 与 docs/开发文档.md §8）
-# .bat/.cmd: 工作区必须 GBK+CRLF（本机中文 bat 硬规矩），版本库内以 UTF-8 存储便于 diff
-*.bat  text working-tree-encoding=GBK eol=crlf
-*.cmd  text working-tree-encoding=GBK eol=crlf
+# 本仓库脚本编码约定（详见 AGENTS.md 与 docs/开发文档.md §8）
+# bat/cmd: UTF-8（无 BOM）+ CRLF；含中文时脚本内首行 chcp 65001（用户 2026-12-23 决策：不再强制 GBK）
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
 # .ps1: UTF-8 with BOM（或纯 ASCII）+ CRLF；PS 5.1 对无 BOM 文件按 GBK 解析
 *.ps1  text eol=crlf
 *.md   text eol=lf
