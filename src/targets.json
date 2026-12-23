@@ -40,6 +40,16 @@
         { "type": "task", "match": "regex", "pattern": "^(Wps|KSO|Kingsoft)", "scope": "taskname" },
         { "type": "service", "match": "exact", "pattern": "wpscloudsvr", "action": "disable" }
       ]
+    },
+    {
+      "id": "misc-revival",
+      "category": "clean",
+      "notes": "复发即清（12-23 已手工删；重开/升级可能重建）：QQMusic Run 键、LGHUB 托盘键、vmware-tray HKLM 键",
+      "items": [
+        { "type": "runkey", "match": "exact", "pattern": "QQMusic", "scope": "HKCU" },
+        { "type": "runkey", "match": "exact", "pattern": "LGHUB", "scope": "HKCU" },
+        { "type": "runkey", "match": "exact", "pattern": "vmware-tray.exe", "scope": "HKLM" }
+      ]
     }
   ],
   "selfOwned": [],
