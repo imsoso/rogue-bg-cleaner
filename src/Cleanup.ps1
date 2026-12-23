@@ -1,12 +1,12 @@
 ﻿# ============================================================
 # 流氓后台防复活脚本 · 主逻辑
 # 设计与里程碑见 docs/开发文档.md；本文件必须 UTF-8 with BOM + CRLF（PS 5.1 硬规矩）
-# M1 范围：targets.json 驱动 / Report 只读 / Clean 含证据导出 / SelfTest 清理+回滚演练
+# M1-M3 范围：targets.json 驱动 / Report 只读+快照+diff / Clean 证据导出 / SelfTest 回滚演练 / Disable 一键禁用新增项
 # 硬规矩：ps1 内操作服务一律 sc.exe（裸 sc 是 Set-Content 别名）
 # ============================================================
 #requires -Version 5.1
 param(
-    [ValidateSet('Report', 'Clean', 'UpdateBaseline')]
+    [ValidateSet('Report', 'Clean', 'UpdateBaseline', 'Disable')]
     [string]$Mode,
     [switch]$Yes,
     [switch]$SelfTest
@@ -22,6 +22,7 @@ $backupRoot  = Join-Path $repoRoot 'backups'
 $stamp       = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logPath     = Join-Path $logDir ('run-{0}.log' -f $stamp)
 $script:evidenceDir = Join-Path $backupRoot $stamp
+$script:baselinePath = Join-Path $repoRoot 'data\baseline.json'
 
 # Run 键 scope 映射（ps = PowerShell 提供器路径；reg = reg.exe 路径）
 $script:scopeMap = @{
@@ -42,17 +43,17 @@ $script:redlineServicePatterns = @(
 )
 # Run 键红线（值名或数据子串匹配）
 $script:redlineRunKeyPatterns = @('RtkAudU', 'RtkAudio', 'Realtek', 'Dolby', 'AMD External')
-# 全量枚举的 Run 键 scope 清单（§5：含 RunOnce/Policies/Wow6432Node/非常规 hive）
+# 全量枚举的 Run 键 scope 清单（§5：含 RunOnce/Policies/Wow6432Node/非常规 hive；reg=reg.exe 路径用于证据导出）
 $script:runScopes = @(
-    @{ tag = 'HKCU\Run';          ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
-    @{ tag = 'HKCU\RunOnce';      ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' }
-    @{ tag = 'HKLM\Run';          ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' }
-    @{ tag = 'HKLM\RunOnce';      ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce' }
-    @{ tag = 'HKLM\Wow6432\Run';  ps = 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run' }
-    @{ tag = 'HKCU\Policies\Run'; ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run' }
-    @{ tag = 'HKLM\Policies\Run'; ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run' }
-    @{ tag = 'HKU\.DEFAULT\Run';  ps = 'Registry::HKEY_USERS\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Run' }
-    @{ tag = 'HKU\S-1-5-18\Run';  ps = 'Registry::HKEY_USERS\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKCU\Run';          ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKCU\RunOnce';      ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'; reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce' }
+    @{ tag = 'HKLM\Run';          ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKLM\Software\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKLM\RunOnce';      ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce'; reg = 'HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce' }
+    @{ tag = 'HKLM\Wow6432\Run';  ps = 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKLM\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKCU\Policies\Run'; ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run'; reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run' }
+    @{ tag = 'HKLM\Policies\Run'; ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run'; reg = 'HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run' }
+    @{ tag = 'HKU\.DEFAULT\Run';  ps = 'Registry::HKEY_USERS\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKU\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKU\S-1-5-18\Run';  ps = 'Registry::HKEY_USERS\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKU\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run' }
 )
 
 function Test-IsAdmin {
@@ -358,6 +359,185 @@ function New-Baseline {
     Write-Host ('基线已写入：{0}（{1} 项）' -f $path, @($inv.items).Count)
 }
 
+# ---------- M3：基线 diff（新增/消失/变化）+ 一键禁用 ----------
+# 比对字段（§6：命令/档位/触发器/Hidden；不比 state 防按启停噪音）
+$script:diffFields = @('command', 'startMode', 'triggers', 'hidden')
+
+function Get-ItemIdentity {
+    param($it)
+    return ('{0}|{1}|{2}' -f $it.kind, $it.location, $it.name)
+}
+
+function Get-DiffResult {
+    param($inv)
+    if (-not (Test-Path $script:baselinePath)) { return $null }
+    $b = [IO.File]::ReadAllText($script:baselinePath) | ConvertFrom-Json
+    $baseMap = @{}
+    foreach ($it in @($b.items)) { $baseMap[(Get-ItemIdentity $it)] = $it }
+    $curMap = @{}
+    foreach ($it in @($inv.items)) { $curMap[(Get-ItemIdentity $it)] = $it }
+    $added = @(); $removed = @(); $changed = @()
+    foreach ($it in @($inv.items)) {
+        $k = Get-ItemIdentity $it
+        if (-not $baseMap.ContainsKey($k)) { $added += $it; continue }
+        $o = $baseMap[$k]
+        $diffs = @()
+        foreach ($f in $script:diffFields) {
+            $ov = [string]$o.$f
+            $nv = [string]$it.$f
+            if ($ov -ne $nv) { $diffs += ('{0}: {1} -> {2}' -f $f, $ov, $nv) }
+        }
+        if ($diffs.Count -gt 0) { $changed += [pscustomobject]@{ item = $it; detail = ($diffs -join '; ') } }
+    }
+    foreach ($it in @($b.items)) {
+        if (-not $curMap.ContainsKey((Get-ItemIdentity $it))) { $removed += $it }
+    }
+    [pscustomobject]@{ baseline = $b; added = @($added); removed = @($removed); changed = @($changed) }
+}
+
+function Show-DiffReport {
+    param($inv)
+    $d = Get-DiffResult $inv
+    if (-not $d) {
+        Write-Host ''
+        Write-Host '（无基线文件：先运行 [3] 更新基线，diff 防复活检测才生效）'
+        return
+    }
+    Write-Host ''
+    Write-Host ('===== 基线 diff（基线 {0}，{1} 项）=====' -f $d.baseline.generatedAt, @($d.baseline.items).Count)
+    $a = @($d.added); $r = @($d.removed); $c = @($d.changed)
+    if ($a.Count -eq 0 -and $r.Count -eq 0 -and $c.Count -eq 0) {
+        Write-Host '与基线一致：无新增 / 消失 / 变化。'
+        Write-Log PASS 'diff' '对比' '无新增/消失/变化'
+        return
+    }
+    if ($a.Count -gt 0) {
+        Write-Host ('[新增] 疑似自建 {0} 项：' -f $a.Count)
+        $n = 0
+        foreach ($it in $a) {
+            $n++
+            $tag = if ($it.targetRef) { '已知清理目标:{0}' -f $it.targetRef } else { $it.class }
+            $cmd = [string]$it.command
+            if ($cmd.Length -gt 70) { $cmd = $cmd.Substring(0, 70) + '…' }
+            Write-Host ('  {0}. [{1}] {2}  {3}  ({4})' -f $n, $it.kind, $it.name, $cmd, $tag)
+        }
+        Write-Host '  → 处置：菜单 [4]（一键禁用，序号选择）；已知清理目标建议用 [2] 清理'
+    }
+    if ($r.Count -gt 0) {
+        Write-Host ('[消失] {0} 项（信息性，可能为手动清理）：' -f $r.Count)
+        foreach ($it in $r) { Write-Host ('  - [{0}] {1}' -f $it.kind, $it.name) }
+    }
+    if ($c.Count -gt 0) {
+        Write-Host ('[变化] {0} 项：' -f $c.Count)
+        foreach ($ch in $c) {
+            $note = if ($ch.item.targetRef) { '（已知目标/接受项，仅提示）' } else { '（疑似漂移/篡改）' }
+            Write-Host ('  - [{0}] {1}  {2}{3}' -f $ch.item.kind, $ch.item.name, $ch.detail, $note)
+        }
+    }
+    Write-Log INFO 'diff' '对比' ('新增 {0} / 消失 {1} / 变化 {2}' -f $a.Count, $r.Count, $c.Count)
+}
+
+function Invoke-DisableNewItems {
+    param([bool]$assumeYes)
+    if (-not (Test-IsAdmin)) {
+        Write-Log WARN '环境' '非管理员' '服务禁用（sc.exe config）会失败，其余类型可处理'
+    }
+    $inv = Get-AutoStartInventory
+    $d = Get-DiffResult $inv
+    if (-not $d) { Write-Host '无基线文件，先运行 [3] 更新基线。'; Write-Log WARN 'disable' '前置' '无基线'; return }
+    # 只处置「新增」；可禁用类型：runkey（备份后删值）/ task（Disable 可逆）/ service（sc.exe disabled 可逆）；startup 只报
+    $cands = @()
+    $n = 0
+    foreach ($it in @($d.added)) {
+        $n++
+        $cands += [pscustomobject]@{ no = $n; item = $it; disableable = ($it.kind -in @('runkey', 'task', 'service')) }
+    }
+    if ($cands.Count -eq 0) { Write-Host '无新增疑似自建项。'; Write-Log PASS 'disable' '检查' '无新增项'; return }
+    Write-Host ''
+    Write-Host ('[处置新增项] 共 {0} 项：' -f $cands.Count)
+    foreach ($c in $cands) {
+        $cmd = [string]$c.item.command
+        if ($cmd.Length -gt 70) { $cmd = $cmd.Substring(0, 70) + '…' }
+        $how = if ($c.disableable) { '可禁用' } else { '仅报告（建议手动处理）' }
+        Write-Host ('  {0}. [{1}] {2}  {3}  <{4}>' -f $c.no, $c.item.kind, $c.item.name, $cmd, $how)
+    }
+    # 序号选择（用户 2026-12-23 决策：菜单序号选择）
+    $picked = @()
+    if ($assumeYes) {
+        $picked = @($cands | Where-Object { $_.disableable })
+        Write-Log WARN 'disable' '选择' '-Yes：处置全部可禁用新增项'
+    } else {
+        $inp = (Read-Host '输入要禁用的序号（逗号分隔如 1,3；a=全部可禁用项；回车=取消）').Trim()
+        if (-not $inp) { Write-Log INFO 'disable' '选择' '用户取消'; return }
+        if ($inp -eq 'a') {
+            $picked = @($cands | Where-Object { $_.disableable })
+        } else {
+            foreach ($tok in ($inp -split '[,\s]+')) {
+                $num = 0
+                if ([int]::TryParse($tok, [ref]$num)) {
+                    $hit = @($cands | Where-Object { $_.no -eq $num -and $_.disableable })
+                    if ($hit.Count -gt 0) { $picked += $hit[0] }
+                    else { Write-Log WARN 'disable' ('序号 {0}' -f $tok) '无效或不可禁用，跳过' }
+                }
+            }
+        }
+    }
+    if ($picked.Count -eq 0) { Write-Host '未选中任何可禁用项。'; return }
+    foreach ($p in $picked) { Invoke-DisableItem $p.item }
+    Write-Host ('处置完成（{0} 项）。固化现状请运行 [3] 更新基线。' -f $picked.Count)
+}
+
+function Invoke-DisableItem {
+    param($it)
+    switch ($it.kind) {
+        'runkey' {
+            # Run 键无禁用语义：证据导出后删值，恢复靠证据重写（§6/§7）
+            $scopeRow = @($script:runScopes | Where-Object { $_.tag -eq $it.location })[0]
+            if (-not $scopeRow) { Write-Log ERROR ('runkey/{0}' -f $it.name) '定位 scope 失败' $it.location; return }
+            Ensure-EvidenceDir
+            $locTag = $it.location -replace '\\', '_'
+            $base = Get-SafeFileName $it.name
+            $regFile = Join-Path $script:evidenceDir ('disable-runkey-{0}-{1}.reg' -f $locTag, $base)
+            $null = reg export $scopeRow.reg $regFile /y 2>&1
+            $txtFile = Join-Path $script:evidenceDir ('disable-runkey-{0}-{1}.txt' -f $locTag, $base)
+            @("KEY=$($scopeRow.reg)", "NAME=$($it.name)", "DATA=$($it.command)") |
+                Out-File -FilePath $txtFile -Encoding utf8
+            Write-Log INFO ('runkey/{0}' -f $it.name) '禁用=备份+删值' ("evidence={0}" -f $txtFile)
+            try {
+                Remove-ItemProperty -Path $scopeRow.ps -Name $it.name -Force -ErrorAction Stop
+                Write-Log PASS $it.name 'Remove-ItemProperty' 'OK（回滚：按证据 txt 的 DATA= 重写）'
+            } catch {
+                Write-Log ERROR $it.name 'Remove-ItemProperty' $_.Exception.Message
+            }
+        }
+        'task' {
+            # Disable 可逆（Enable-ScheduledTask）；TaskPath 尾部自带 '\'；name=TaskPath+TaskName
+            $tn = [string]$it.name
+            if (-not $tn.StartsWith($it.location)) { Write-Log ERROR ('task/{0}' -f $tn) '路径前缀不匹配' $it.location; return }
+            $nameOnly = $tn.Substring($it.location.Length)
+            try {
+                Disable-ScheduledTask -TaskPath $it.location -TaskName $nameOnly -ErrorAction Stop | Out-Null
+                Write-Log PASS ('task/{0}' -f $tn) 'Disable-ScheduledTask' 'OK（可逆：Enable-ScheduledTask）'
+            } catch {
+                Write-Log ERROR $tn 'Disable-ScheduledTask' $_.Exception.Message
+            }
+        }
+        'service' {
+            # 一律 sc.exe（裸 sc 是 Set-Content 别名）；禁用可逆（start= demand/auto 恢复）
+            Ensure-EvidenceDir
+            $safe = Get-SafeFileName $it.name
+            $qc = Join-Path $script:evidenceDir ('disable-svc-{0}.qc.txt' -f $safe)
+            sc.exe qc $it.name | Out-File -FilePath $qc -Encoding utf8
+            Write-Log INFO ('service/{0}' -f $it.name) '禁用=改 Disabled（可逆）' ("evidence={0}" -f $qc)
+            $out = sc.exe config $it.name start= disabled 2>&1
+            Write-Log INFO $it.name 'sc.exe config start= disabled' ($out -join ' ')
+        }
+        'startup' {
+            Write-Log WARN ('startup/{0}' -f $it.name) '仅报告' ('位置 {0}，建议手动处理' -f $it.location)
+        }
+    }
+}
+
 function Show-Report {
     param($groups)
     $total = 0
@@ -390,8 +570,10 @@ function Show-Report {
     Write-Host ''
     Write-Host ('报告完成：targets 命中 {0} 项（只读，未做任何处置）。' -f $total)
     Write-Log INFO '报告' '完成' ('targets 命中 {0} 项，只读' -f $total)
-    # M2：追加四类自启项全量快照摘要
-    Show-InventorySummary (Get-AutoStartInventory)
+    # M2：四类自启项全量快照摘要 + M3：基线 diff（防复活检测）
+    $inv = Get-AutoStartInventory
+    Show-InventorySummary $inv
+    Show-DiffReport $inv
 }
 
 function Invoke-CleanItem {
@@ -511,6 +693,7 @@ function Invoke-MainFlow {
             Show-InventorySummary $inv
             New-Baseline $inv
         }
+        'Disable' { Invoke-DisableNewItems -assumeYes $assumeYes }
     }
 }
 
@@ -591,13 +774,14 @@ if ($SelfTest) {
 elseif (-not $Mode) {
     while ($true) {
         Write-Host ''
-        Write-Host '===== 流氓后台防复活（M2）====='
-        Write-Host ' [1] 报告（只读）   [2] 清理（含证据导出）   [3] 更新基线   [0] 退出'
+        Write-Host '===== 流氓后台防复活（M3）====='
+        Write-Host ' [1] 报告（只读）   [2] 清理（含证据导出）   [3] 更新基线   [4] 处置新增项（一键禁用）   [0] 退出'
         $sel = Read-Host '选择'
         switch ($sel) {
             '1' { Invoke-MainFlow -m 'Report' -assumeYes $false }
             '2' { Invoke-MainFlow -m 'Clean'  -assumeYes $false }
             '3' { Invoke-MainFlow -m 'UpdateBaseline' -assumeYes $true }
+            '4' { Invoke-MainFlow -m 'Disable' -assumeYes $false }
             '0' { break }
         }
         if ($sel -eq '0') { break }
