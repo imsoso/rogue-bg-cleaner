@@ -31,6 +31,30 @@ $script:scopeMap = @{
     'HKU\S-1-5-18' = @{ ps = 'Registry::HKEY_USERS\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKU\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run' }
 }
 
+# --- M2：全量枚举的红线名单与 Run 键 scope 清单（docs/开发文档.md §3.4/§5） ---
+# 服务红线（服务名子串匹配，class=redline，绝不进入处置集合；优先级高于 targets）
+$script:redlineServicePatterns = @(
+    'WinDefend', 'MsMpEng', 'MDCoreSvc', 'WdNisSvc',                                   # Defender 全家（含 ProgramData 平台路径）
+    'mpssvc', 'BFE', 'WSearch', 'SysMain',
+    'WSLService', '1Password',
+    'RtkAudio', 'RtkAudU', 'Realtek', 'Dolby', 'AMD External Events',                  # 音频链路（含 DriverStore 路径的 RtkAudioUniversalService）
+    'LenovoFnAndFunctionKeys', 'FnHotkeyUtility', 'FnHotkeyCapsLKNumLK'
+)
+# Run 键红线（值名或数据子串匹配）
+$script:redlineRunKeyPatterns = @('RtkAudU', 'RtkAudio', 'Realtek', 'Dolby', 'AMD External')
+# 全量枚举的 Run 键 scope 清单（§5：含 RunOnce/Policies/Wow6432Node/非常规 hive）
+$script:runScopes = @(
+    @{ tag = 'HKCU\Run';          ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKCU\RunOnce';      ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' }
+    @{ tag = 'HKLM\Run';          ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKLM\RunOnce';      ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce' }
+    @{ tag = 'HKLM\Wow6432\Run';  ps = 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKCU\Policies\Run'; ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run' }
+    @{ tag = 'HKLM\Policies\Run'; ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run' }
+    @{ tag = 'HKU\.DEFAULT\Run';  ps = 'Registry::HKEY_USERS\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Run' }
+    @{ tag = 'HKU\S-1-5-18\Run';  ps = 'Registry::HKEY_USERS\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run' }
+)
+
 function Test-IsAdmin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -72,7 +96,69 @@ function Get-TargetGroups {
     if (-not (Test-Path $targetsPath)) { throw ("targets.json 不存在：{0}" -f $targetsPath) }
     # UTF-8 无 BOM 必须 ReadAllText（默认按 UTF-8 读）；json 不带 BOM 是仓库约定
     $json = [IO.File]::ReadAllText($targetsPath) | ConvertFrom-Json
+    $script:selfOwnedPaths = @($json.selfOwned)
     return @($json.targets)
+}
+
+# --- M2：target 反查与第三方判定（class：redline > target > system > thirdparty） ---
+function Get-TargetServiceRef {
+    param([string]$name)
+    foreach ($g in $script:allGroups) {
+        foreach ($i in @($g.items)) {
+            if ($i.type -eq 'service' -and (Test-Pattern -Value $name -Match $i.match -Pattern $i.pattern)) { return $g.id }
+        }
+    }
+    return ''
+}
+
+function Get-TargetRunKeyRef {
+    param([string]$valueName, [string]$scope)
+    foreach ($g in $script:allGroups) {
+        foreach ($i in @($g.items)) {
+            if ($i.type -ne 'runkey') { continue }
+            $isc = if ($i.scope) { $i.scope } else { 'HKCU' }
+            if ($isc -ne $scope) { continue }
+            if (Test-Pattern -Value $valueName -Match $i.match -Pattern $i.pattern) { return $g.id }
+        }
+    }
+    return ''
+}
+
+function Get-TargetTaskRef {
+    param($task)
+    $full = $task.TaskPath + $task.TaskName
+    # selfOwned 优先：自有工具注册的任务不作疑似自建
+    foreach ($p in $script:selfOwnedPaths) {
+        if ($full -eq $p -or $full -like ($p + '*')) { return 'selfOwned' }
+    }
+    foreach ($g in $script:allGroups) {
+        foreach ($i in @($g.items)) {
+            if ($i.type -ne 'task') { continue }
+            $field = switch ($i.scope) {
+                'taskpath' { 'TaskPath' }
+                'taskname' { 'TaskName' }
+                default    { 'Full' }
+            }
+            $v = if ($field -eq 'Full') { $full } else { $task.$field }
+            if (Test-Pattern -Value $v -Match $i.match -Pattern $i.pattern) { return $g.id }
+        }
+    }
+    return ''
+}
+
+function Get-ServiceClass {
+    param($svc)
+    foreach ($p in $script:redlineServicePatterns) {
+        if ($svc.Name -like ("*{0}*" -f $p)) { return 'redline' }
+    }
+    if (Get-TargetServiceRef -name $svc.Name) { return 'target' }
+    # PathName 常带引号包裹（带参数的服务），剥引号后再判路径
+    $path = ([string]$svc.PathName).Trim('"')
+    if (-not $path) { return 'unknown' }   # 空路径（per-user 服务残留等）不入基线防噪音
+    if ($path -match 'svchost\.exe') { return 'system' }
+    if ($path.StartsWith($env:SystemRoot, [StringComparison]::OrdinalIgnoreCase)) { return 'system' }
+    # 第三方 = 非 Windows 目录 + 非 svchost 宿主（§3.4 兜底规则）
+    return 'thirdparty'
 }
 
 function Get-TargetMatches {
@@ -121,12 +207,163 @@ function Get-TargetMatches {
     return @()
 }
 
+# ---------- M2：四类自启项全量枚举（只读，docs/开发文档.md §5） ----------
+function Get-RunKeyInventory {
+    $out = @()
+    foreach ($s in $script:runScopes) {
+        if (-not (Test-Path $s.ps)) { continue }
+        $key = Get-Item -Path $s.ps
+        foreach ($vn in $key.GetValueNames()) {
+            $data = [string]$key.GetValue($vn)
+            $kind = $key.GetValueKind($vn)
+            # 反查 clean 目标时映射回 clean scopeMap 的 hive 词表
+            $cleanScope = if ($s.tag.StartsWith('HKCU')) { 'HKCU' } elseif ($s.tag.StartsWith('HKLM')) { 'HKLM' } else { '' }
+            $ref = if ($cleanScope) { Get-TargetRunKeyRef -valueName $vn -scope $cleanScope } else { '' }
+            $class = 'thirdparty'
+            foreach ($p in $script:redlineRunKeyPatterns) {
+                if ($vn -like ("*{0}*" -f $p) -or $data -like ("*{0}*" -f $p)) { $class = 'redline'; break }
+            }
+            if ($class -eq 'thirdparty' -and $data -like ("*{0}\System32*" -f $env:SystemRoot)) { $class = 'system' }
+            if ($class -eq 'thirdparty' -and $ref) { $class = 'target' }
+            $out += [pscustomobject]@{ kind = 'runkey'; name = $vn; location = $s.tag; command = $data; valueKind = $kind; class = $class; targetRef = $ref }
+        }
+    }
+    return @($out)
+}
+
+function Get-ServiceInventory {
+    $out = @()
+    foreach ($svc in @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue)) {
+        $delayed = $false
+        $rk = Get-ItemProperty -Path ("HKLM:\SYSTEM\CurrentControlSet\Services\{0}" -f $svc.Name) -Name DelayedAutostart -ErrorAction SilentlyContinue
+        if ($rk -and $rk.DelayedAutostart -eq 1) { $delayed = $true }
+        $out += [pscustomobject]@{
+            kind        = 'service'
+            name        = $svc.Name
+            displayName = $svc.DisplayName
+            location    = ''
+            command     = [string]$svc.PathName
+            state       = [string]$svc.State
+            startMode   = [string]$svc.StartMode
+            delayed     = $delayed
+            class       = (Get-ServiceClass -svc $svc)
+            targetRef   = (Get-TargetServiceRef -name $svc.Name)
+        }
+    }
+    return @($out)
+}
+
+function Get-TaskInventory {
+    $out = @()
+    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft*' })) {
+        $ref = Get-TargetTaskRef -task $t
+        $class = if ($ref -eq 'selfOwned') { 'selfOwned' } elseif ($ref) { 'target' } else { 'thirdparty' }
+        $trig = (@($t.Triggers | ForEach-Object { $_.CimClass.CimClassName -replace '^MSFT_Task', '' -replace 'Trigger$', '' }) -join ',')
+        $act = (@($t.Actions | ForEach-Object { (([string]$_.Execute) + ' ' + [string]$_.Arguments).Trim() }) -join ' ; ')
+        $out += [pscustomobject]@{
+            kind      = 'task'
+            name      = ($t.TaskPath + $t.TaskName)
+            location  = $t.TaskPath
+            command   = $act
+            state     = [string]$t.State
+            triggers  = $trig
+            hidden    = [bool]$t.Settings.Hidden
+            class     = $class
+            targetRef = $ref
+        }
+    }
+    return @($out)
+}
+
+function Get-StartupFolderInventory {
+    $out = @()
+    $sh = New-Object -ComObject WScript.Shell
+    foreach ($dir in @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup'))) {
+        if (-not (Test-Path $dir)) { continue }
+        foreach ($f in @(Get-ChildItem -Path $dir -ErrorAction SilentlyContinue)) {
+            $target = ''
+            if ($f.Extension -eq '.lnk') {
+                # .lnk 目标解析（§5 P2 采纳项）
+                try {
+                    $lnk = $sh.CreateShortcut($f.FullName)
+                    $target = (([string]$lnk.TargetPath) + ' ' + [string]$lnk.Arguments).Trim()
+                } catch {
+                    $target = ('<解析失败: ' + $_.Exception.Message + '>')
+                }
+            } else {
+                $target = $f.FullName
+            }
+            $out += [pscustomobject]@{ kind = 'startup'; name = $f.Name; location = $dir; command = $target; class = 'thirdparty'; targetRef = '' }
+        }
+    }
+    return @($out)
+}
+
+function Get-AutoStartInventory {
+    $svcs   = @(Get-ServiceInventory)
+    $keys   = @(Get-RunKeyInventory)
+    $tasks  = @(Get-TaskInventory)
+    $starts = @(Get-StartupFolderInventory)
+    # 基线范围（§5）：服务只收第三方+target；Run 键/任务/启动文件夹全量
+    $items = @($svcs | Where-Object { $_.class -in @('thirdparty', 'target') }) + $keys + $tasks + $starts
+    [pscustomobject]@{ services = $svcs; runKeys = $keys; tasks = $tasks; startupFolders = $starts; items = $items }
+}
+
+function Show-InventorySummary {
+    param($inv)
+    Write-Host ''
+    Write-Host '===== 自启项全量快照（M2 枚举，只读）====='
+    $svcs = @($inv.services)
+    $stat = (@($svcs | Group-Object class) | ForEach-Object { '{0}:{1}' -f $_.Name, $_.Count }) -join ' '
+    Write-Host ("[服务] 共 {0}（{1}）" -f $svcs.Count, $stat)
+    foreach ($s in @($svcs | Where-Object { $_.class -in @('thirdparty', 'target') })) {
+        $dl = ''; if ($s.delayed) { $dl = '+delayed' }
+        Write-Host ('  {0}  {1}  [{2}/{3}{4}]' -f $s.class, $s.name, $s.state, $s.startMode, $dl)
+        Write-Host ('        {0}' -f $s.command)
+    }
+    Write-Host ("[Run 键] 共 {0} 值" -f @($inv.runKeys).Count)
+    foreach ($k in @($inv.runKeys)) {
+        $d = $k.command
+        if ($d.Length -gt 80) { $d = $d.Substring(0, 80) + '…' }
+        Write-Host ('  [{0}] ({1}) {2} = {3}' -f $k.location, $k.class, $k.name, $d)
+    }
+    Write-Host ("[计划任务·非Microsoft] 共 {0}" -f @($inv.tasks).Count)
+    foreach ($t in @($inv.tasks)) {
+        Write-Host ('  ({0}) {1}  [{2}] hidden={3} triggers={4}' -f $t.class, $t.name, $t.state, $t.hidden, $t.triggers)
+        if ($t.command) {
+            $c = $t.command
+            if ($c.Length -gt 80) { $c = $c.Substring(0, 80) + '…' }
+            Write-Host ('        {0}' -f $c)
+        }
+    }
+    Write-Host ("[启动文件夹] 共 {0}" -f @($inv.startupFolders).Count)
+    foreach ($f in @($inv.startupFolders)) { Write-Host ('  {0} = {1}' -f $f.name, $f.command) }
+    Write-Log INFO '快照' '枚举完成' ('服务 {0} / Run键 {1} / 任务 {2} / 启动文件夹 {3}' -f $svcs.Count, @($inv.runKeys).Count, @($inv.tasks).Count, @($inv.startupFolders).Count)
+}
+
+function New-Baseline {
+    param($inv)
+    $dataDir = Join-Path $repoRoot 'data'
+    if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Path $dataDir -Force | Out-Null }
+    $path = Join-Path $dataDir 'baseline.json'
+    # 注意：PS 5.1 ConvertTo-Json 对单元素数组会降级为对象——M3 读取侧一律 @($json.items) 兜底
+    $doc = [pscustomobject]@{
+        generatedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+        machine     = $env:COMPUTERNAME
+        generator   = 'MyTools 流氓后台防复活脚本 (M2)'
+        items       = @($inv.items)
+    }
+    ($doc | ConvertTo-Json -Depth 6) | Out-File -FilePath $path -Encoding utf8
+    Write-Log PASS 'baseline' '基线落盘' ('{0} 项 -> {1}' -f @($inv.items).Count, $path)
+    Write-Host ('基线已写入：{0}（{1} 项）' -f $path, @($inv.items).Count)
+}
+
 function Show-Report {
     param($groups)
     $total = 0
     foreach ($g in $groups) {
         Write-Host ''
-        Write-Host ('===== {0} —— {1} =====' -f $g.id, $g.notes)
+        Write-Host ('===== [{0}] {1} —— {2} =====' -f $g.category, $g.id, $g.notes)
         foreach ($item in $g.items) {
             # 调用点强制 @()：函数 return 的单元素数组会被管线展开成标量，其 .Count 在 PS 5.1 下为 $null
             $ms = @(Get-TargetMatches $item)
@@ -151,8 +388,10 @@ function Show-Report {
         }
     }
     Write-Host ''
-    Write-Host ('报告完成：命中 {0} 项（只读，未做任何处置）。' -f $total)
-    Write-Log INFO '报告' '完成' ('命中 {0} 项，只读' -f $total)
+    Write-Host ('报告完成：targets 命中 {0} 项（只读，未做任何处置）。' -f $total)
+    Write-Log INFO '报告' '完成' ('targets 命中 {0} 项，只读' -f $total)
+    # M2：追加四类自启项全量快照摘要
+    Show-InventorySummary (Get-AutoStartInventory)
 }
 
 function Invoke-CleanItem {
@@ -243,14 +482,15 @@ function Invoke-CleanGroup {
 
 function Invoke-MainFlow {
     param([string]$m, [bool]$assumeYes)
-    $groups = Get-TargetGroups
+    $groups = $script:allGroups
     switch ($m) {
         'Report' { Show-Report $groups }
         'Clean' {
             if (-not (Test-IsAdmin)) {
                 Write-Log WARN '环境' '非管理员运行' '服务级操作（stop/config/delete）会失败，仅当前用户级对象可处理'
             }
-            foreach ($g in $groups) {
+            # 分类纪律：只处置 clean 组；accepted/watch 组绝不进入清理（§3）
+            foreach ($g in @($groups | Where-Object { $_.category -eq 'clean' })) {
                 if (-not $assumeYes) {
                     $r = Read-Host ('清理组 [{0}] {1} ? (y/N)' -f $g.id, $g.notes)
                     if ($r -ne 'y') {
@@ -267,8 +507,9 @@ function Invoke-MainFlow {
             Write-Host ('清理完成。日志：{0}' -f $logPath)
         }
         'UpdateBaseline' {
-            Write-Host '基线快照（data\baseline.json）将在 M2 提供：四类自启项全量枚举 + 基线落盘。'
-            Write-Log INFO 'baseline' 'UpdateBaseline' 'M2 提供'
+            $inv = Get-AutoStartInventory
+            Show-InventorySummary $inv
+            New-Baseline $inv
         }
     }
 }
@@ -341,6 +582,8 @@ foreach ($d in @($logDir, $backupRoot)) {
     if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
 }
 Write-Log INFO '会话' '启动' ('Mode={0} Yes={1} SelfTest={2} Admin={3} 日志={4}' -f $Mode, [bool]$Yes, [bool]$SelfTest, (Test-IsAdmin), $logPath)
+# 全局加载 targets（分类器反查与各流程共用）
+$script:allGroups = Get-TargetGroups
 
 if ($SelfTest) {
     Invoke-SelfTest
@@ -348,8 +591,8 @@ if ($SelfTest) {
 elseif (-not $Mode) {
     while ($true) {
         Write-Host ''
-        Write-Host '===== 流氓后台防复活（M1）====='
-        Write-Host ' [1] 报告（只读）   [2] 清理（含证据导出）   [3] 更新基线（M2 提供）   [0] 退出'
+        Write-Host '===== 流氓后台防复活（M2）====='
+        Write-Host ' [1] 报告（只读）   [2] 清理（含证据导出）   [3] 更新基线   [0] 退出'
         $sel = Read-Host '选择'
         switch ($sel) {
             '1' { Invoke-MainFlow -m 'Report' -assumeYes $false }

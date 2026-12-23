@@ -50,6 +50,18 @@
         { "type": "runkey", "match": "exact", "pattern": "LGHUB", "scope": "HKCU" },
         { "type": "runkey", "match": "exact", "pattern": "vmware-tray.exe", "scope": "HKLM" }
       ]
+    },
+    {
+      "id": "accepted-nocare",
+      "category": "accepted",
+      "notes": "不碰名单（§3.3，2026-12-23 用户决策）：基线记录现状，变化只信息性报告；Clean 绝不处置本组。IsolationSession 当前实际为 Manual（app 自管会翻）",
+      "items": [
+        { "type": "service", "match": "exact", "pattern": "WeType Management Service", "expected": { "startMode": "Auto", "state": "Running" } },
+        { "type": "service", "match": "exact", "pattern": "CodexSandboxService.OpenAI.Codex", "expected": { "startMode": "Auto", "state": "Running" } },
+        { "type": "service", "match": "exact", "pattern": "IsolationSession", "expected": { "startMode": "Manual", "state": "Stopped" } },
+        { "type": "service", "match": "exact", "pattern": "PcaSvc", "expected": { "startMode": "Auto", "state": "Running" } },
+        { "type": "service", "match": "exact", "pattern": "ElevocService", "expected": { "startMode": "Auto", "state": "Running" } }
+      ]
     }
   ],
   "selfOwned": [],
