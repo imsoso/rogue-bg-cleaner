@@ -52,6 +52,35 @@
       ]
     },
     {
+      "id": "watch-drift",
+      "category": "watch",
+      "notes": "档位漂移检测（§3.2）：软件升级可能把 Manual/Disabled 改回 Auto；偏离期望即报告，脚本不主动处置。expected 省略的项只做归属标注（出现/变化走 diff）",
+      "items": [
+        { "type": "service", "match": "exact", "pattern": "GameInputRedistService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMAuthdService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMnetDHCP", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMware NAT Service", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMUSBArbService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VmwareAutostartService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "USBAppControl", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "WorkflowAppControl", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "BrYNSvc", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "LGHUBUpdaterService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "edgeupdate", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "edgeupdatem", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "MicrosoftEdgeElevationService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "prefix", "pattern": "GoogleUpdater", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "InventorySvc", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "whesvc", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "DiagTrack", "expected": { "startMode": "Disabled", "state": "Stopped" } },
+        { "type": "service", "match": "exact", "pattern": "MapsBroker", "expected": { "startMode": "Disabled", "state": "Stopped" } },
+        { "type": "runkey", "match": "exact", "pattern": "GoogleDriveFS", "scope": "HKU\\.DEFAULT" },
+        { "type": "runkey", "match": "exact", "pattern": "GoogleDriveFS", "scope": "HKU\\S-1-5-18" },
+        { "type": "task", "match": "prefix", "pattern": "\\PlatformExperiencesHelper_", "scope": "taskpath" },
+        { "type": "task", "match": "prefix", "pattern": "\\SoftLanding\\", "scope": "taskpath" }
+      ]
+    },
+    {
       "id": "accepted-nocare",
       "category": "accepted",
       "notes": "不碰名单（§3.3，2026-12-23 用户决策）：基线记录现状，变化只信息性报告；Clean 绝不处置本组。IsolationSession 当前实际为 Manual（app 自管会翻）",

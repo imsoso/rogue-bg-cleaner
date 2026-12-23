@@ -1,5 +1,5 @@
 ﻿{
-    "generatedAt":  "2026-12-23 15:11:20",
+    "generatedAt":  "2026-12-23 15:24:53",
     "machine":  "THINKSOK",
     "generator":  "MyTools 流氓后台防复活脚本 (M2)",
     "items":  [
@@ -24,8 +24,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -41,6 +41,18 @@
                   },
                   {
                       "kind":  "service",
+                      "name":  "DiagTrack",
+                      "displayName":  "Connected User Experiences and Telemetry",
+                      "location":  "",
+                      "command":  "C:\\WINDOWS\\System32\\svchost.exe -k utcsvc -p",
+                      "state":  "Stopped",
+                      "startMode":  "Disabled",
+                      "delayed":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
+                  },
+                  {
+                      "kind":  "service",
                       "name":  "edgeupdate",
                       "displayName":  "Microsoft Edge Update Service (edgeupdate)",
                       "location":  "",
@@ -48,8 +60,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -60,8 +72,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  true,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -84,8 +96,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -96,8 +108,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -108,8 +120,20 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
+                  },
+                  {
+                      "kind":  "service",
+                      "name":  "InventorySvc",
+                      "displayName":  "清单和兼容性评估服务",
+                      "location":  "",
+                      "command":  "C:\\WINDOWS\\system32\\svchost.exe -k InvSvcGroup -p",
+                      "state":  "Stopped",
+                      "startMode":  "Manual",
+                      "delayed":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -132,8 +156,20 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
+                  },
+                  {
+                      "kind":  "service",
+                      "name":  "MapsBroker",
+                      "displayName":  "Downloaded Maps Manager",
+                      "location":  "",
+                      "command":  "C:\\WINDOWS\\System32\\svchost.exe -k NetworkService -p",
+                      "state":  "Stopped",
+                      "startMode":  "Disabled",
+                      "delayed":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -144,8 +180,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -168,8 +204,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -180,8 +216,20 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
+                  },
+                  {
+                      "kind":  "service",
+                      "name":  "VMnetDHCP",
+                      "displayName":  "VMware DHCP Service",
+                      "location":  "",
+                      "command":  "C:\\WINDOWS\\system32\\vmnetdhcp.exe",
+                      "state":  "Stopped",
+                      "startMode":  "Manual",
+                      "delayed":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -192,8 +240,20 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
+                  },
+                  {
+                      "kind":  "service",
+                      "name":  "VMware NAT Service",
+                      "displayName":  "VMware NAT Service",
+                      "location":  "",
+                      "command":  "C:\\WINDOWS\\system32\\vmnat.exe",
+                      "state":  "Stopped",
+                      "startMode":  "Manual",
+                      "delayed":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -204,8 +264,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -218,6 +278,18 @@
                       "delayed":  false,
                       "class":  "target",
                       "targetRef":  "accepted-nocare"
+                  },
+                  {
+                      "kind":  "service",
+                      "name":  "whesvc",
+                      "displayName":  "Windows 健康状况和优化体验",
+                      "location":  "",
+                      "command":  "C:\\WINDOWS\\system32\\svchost.exe -k whesvc -p",
+                      "state":  "Stopped",
+                      "startMode":  "Manual",
+                      "delayed":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -240,8 +312,8 @@
                       "state":  "Stopped",
                       "startMode":  "Manual",
                       "delayed":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "service",
@@ -279,8 +351,8 @@
                       "location":  "HKU\\.DEFAULT\\Run",
                       "command":  "\"C:\\Program Files\\Google\\Drive File Stream\\135.0.1.0\\GoogleDriveFS.exe\" --startup_mode",
                       "valueKind":  1,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "runkey",
@@ -288,8 +360,8 @@
                       "location":  "HKU\\S-1-5-18\\Run",
                       "command":  "\"C:\\Program Files\\Google\\Drive File Stream\\135.0.1.0\\GoogleDriveFS.exe\" --startup_mode",
                       "valueKind":  1,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "task",
@@ -343,8 +415,8 @@
                       "state":  "Ready",
                       "triggers":  "Time",
                       "hidden":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "task",
@@ -354,8 +426,8 @@
                       "state":  "Ready",
                       "triggers":  ",Time,Time",
                       "hidden":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "task",
@@ -365,8 +437,8 @@
                       "state":  "Ready",
                       "triggers":  "Time",
                       "hidden":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "startup",

@@ -9,7 +9,8 @@ param(
     [ValidateSet('Report', 'Clean', 'UpdateBaseline', 'Disable')]
     [string]$Mode,
     [switch]$Yes,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [string]$Groups = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -162,6 +163,25 @@ function Get-ServiceClass {
     return 'thirdparty'
 }
 
+function Get-GroupCategory {
+    param([string]$id)
+    foreach ($g in $script:allGroups) {
+        if ($g.id -eq $id) { return $g.category }
+    }
+    return ''
+}
+
+function Get-DiffItemTag {
+    param($it)
+    if (-not $it.targetRef) { return $it.class }
+    switch (Get-GroupCategory -id $it.targetRef) {
+        'clean'    { return ('已知清理目标:{0}（走 [2] 清理）' -f $it.targetRef) }
+        'watch'    { return ('已知观察项:{0}' -f $it.targetRef) }
+        'accepted' { return ('已知接受项:{0}' -f $it.targetRef) }
+        default    { return ('{0}:{1}' -f (Get-GroupCategory -id $it.targetRef), $it.targetRef) }
+    }
+}
+
 function Get-TargetMatches {
     param($item)
     switch ($item.type) {
@@ -217,8 +237,12 @@ function Get-RunKeyInventory {
         foreach ($vn in $key.GetValueNames()) {
             $data = [string]$key.GetValue($vn)
             $kind = $key.GetValueKind($vn)
-            # 反查 clean 目标时映射回 clean scopeMap 的 hive 词表
-            $cleanScope = if ($s.tag.StartsWith('HKCU')) { 'HKCU' } elseif ($s.tag.StartsWith('HKLM')) { 'HKLM' } else { '' }
+            # 反查 target 时映射回 scopeMap 词表（HKU 跨 hive 用完整 hive 名）
+            $cleanScope = if ($s.tag.StartsWith('HKCU')) { 'HKCU' }
+                elseif ($s.tag.StartsWith('HKLM')) { 'HKLM' }
+                elseif ($s.tag.StartsWith('HKU\.DEFAULT')) { 'HKU\.DEFAULT' }
+                elseif ($s.tag.StartsWith('HKU\S-1-5-18')) { 'HKU\S-1-5-18' }
+                else { '' }
             $ref = if ($cleanScope) { Get-TargetRunKeyRef -valueName $vn -scope $cleanScope } else { '' }
             $class = 'thirdparty'
             foreach ($p in $script:redlineRunKeyPatterns) {
@@ -416,10 +440,9 @@ function Show-DiffReport {
         $n = 0
         foreach ($it in $a) {
             $n++
-            $tag = if ($it.targetRef) { '已知清理目标:{0}' -f $it.targetRef } else { $it.class }
             $cmd = [string]$it.command
             if ($cmd.Length -gt 70) { $cmd = $cmd.Substring(0, 70) + '…' }
-            Write-Host ('  {0}. [{1}] {2}  {3}  ({4})' -f $n, $it.kind, $it.name, $cmd, $tag)
+            Write-Host ('  {0}. [{1}] {2}  {3}  ({4})' -f $n, $it.kind, $it.name, $cmd, (Get-DiffItemTag $it))
         }
         Write-Host '  → 处置：菜单 [4]（一键禁用，序号选择）；已知清理目标建议用 [2] 清理'
     }
@@ -430,11 +453,57 @@ function Show-DiffReport {
     if ($c.Count -gt 0) {
         Write-Host ('[变化] {0} 项：' -f $c.Count)
         foreach ($ch in $c) {
-            $note = if ($ch.item.targetRef) { '（已知目标/接受项，仅提示）' } else { '（疑似漂移/篡改）' }
+            $note = if ($ch.item.targetRef -eq 'selfOwned') { '（自有工具，仅提示）' }
+                else { switch (Get-GroupCategory -id $ch.item.targetRef) {
+                    'clean'    { '（已知清理目标，[2] 清理后即消失）' }
+                    'watch'    { '（已知观察项，仅提示）' }
+                    'accepted' { '（已知接受项，仅提示）' }
+                    default    { '（疑似漂移/篡改）' }
+                } }
             Write-Host ('  - [{0}] {1}  {2}{3}' -f $ch.item.kind, $ch.item.name, $ch.detail, $note)
         }
     }
     Write-Log INFO 'diff' '对比' ('新增 {0} / 消失 {1} / 变化 {2}' -f $a.Count, $r.Count, $c.Count)
+}
+
+function Show-WatchDrift {
+    # 档位漂移检测（M4）：watch 组 expected vs 实际（独立于基线 diff，捕捉基线生成前/固化后的漂移）
+    $watchGroups = @($script:allGroups | Where-Object { $_.category -eq 'watch' })
+    if ($watchGroups.Count -eq 0) { return }
+    Write-Host ''
+    Write-Host '===== watch 档位漂移检测（期望 vs 实际）====='
+    $dev = 0
+    $checked = 0
+    foreach ($g in $watchGroups) {
+        foreach ($item in @($g.items)) {
+            if (-not $item.expected) { continue }   # 无 expected 的项只做归属标注，出现/变化走 diff
+            $ms = @(Get-TargetMatches $item)
+            if ($ms.Count -eq 0) {
+                Write-Log INFO ('watch/{0}/{1}' -f $g.id, $item.pattern) '检查' '无匹配（可能已卸载）'
+                continue
+            }
+            foreach ($m in $ms) {
+                $checked++
+                $issues = @()
+                $expMode = $item.expected.startMode
+                $expState = $item.expected.state
+                if ($expMode -and ([string]$m.StartMode) -ne $expMode) { $issues += ('档位 {0} ≠ 期望 {1}' -f $m.StartMode, $expMode) }
+                if ($expState -and ([string]$m.State) -ne $expState) { $issues += ('状态 {0} ≠ 期望 {1}' -f $m.State, $expState) }
+                if ($issues.Count -gt 0) {
+                    $dev++
+                    Write-Log WARN ('watch/{0}/{1}' -f $g.id, $m.Name) '漂移' ($issues -join '; ')
+                    Write-Host ('  ⚠ {0}  [{1}/{2}]  {3}' -f $m.Name, $m.State, $m.StartMode, ($issues -join '; '))
+                }
+            }
+        }
+    }
+    if ($dev -eq 0) {
+        Write-Host ('  已检 {0} 项，全部符合期望档位。' -f $checked)
+        Write-Log PASS 'watch' '漂移检测' ('{0} 项全部符合期望' -f $checked)
+    } else {
+        Write-Host ('  {0} 项偏离期望档位。恢复用 sc.exe config <名> start= <期望档位>（Manual 档参数是 demand）。' -f $dev)
+        Write-Log WARN 'watch' '漂移检测' ('{0} 项偏离期望档位' -f $dev)
+    }
 }
 
 function Invoke-DisableNewItems {
@@ -570,10 +639,11 @@ function Show-Report {
     Write-Host ''
     Write-Host ('报告完成：targets 命中 {0} 项（只读，未做任何处置）。' -f $total)
     Write-Log INFO '报告' '完成' ('targets 命中 {0} 项，只读' -f $total)
-    # M2：四类自启项全量快照摘要 + M3：基线 diff（防复活检测）
+    # M2：四类自启项全量快照摘要 + M3：基线 diff + M4：档位漂移检测
     $inv = Get-AutoStartInventory
     Show-InventorySummary $inv
     Show-DiffReport $inv
+    Show-WatchDrift
 }
 
 function Invoke-CleanItem {
@@ -663,7 +733,7 @@ function Invoke-CleanGroup {
 }
 
 function Invoke-MainFlow {
-    param([string]$m, [bool]$assumeYes)
+    param([string]$m, [bool]$assumeYes, [string]$groupFilter = '')
     $groups = $script:allGroups
     switch ($m) {
         'Report' { Show-Report $groups }
@@ -672,7 +742,14 @@ function Invoke-MainFlow {
                 Write-Log WARN '环境' '非管理员运行' '服务级操作（stop/config/delete）会失败，仅当前用户级对象可处理'
             }
             # 分类纪律：只处置 clean 组；accepted/watch 组绝不进入清理（§3）
-            foreach ($g in @($groups | Where-Object { $_.category -eq 'clean' })) {
+            $cleanGroups = @($groups | Where-Object { $_.category -eq 'clean' })
+            # -Groups：只清指定组（逗号分隔 id），供定向清理与验收使用
+            if ($groupFilter) {
+                $wanted = @($groupFilter -split '[,\s]+' | Where-Object { $_ })
+                $cleanGroups = @($cleanGroups | Where-Object { $wanted -contains $_.id })
+                Write-Log INFO 'clean' '组过滤' ('-Groups={0} → {1}' -f $groupFilter, (($cleanGroups | ForEach-Object { $_.id }) -join ','))
+            }
+            foreach ($g in $cleanGroups) {
                 if (-not $assumeYes) {
                     $r = Read-Host ('清理组 [{0}] {1} ? (y/N)' -f $g.id, $g.notes)
                     if ($r -ne 'y') {
@@ -774,7 +851,7 @@ if ($SelfTest) {
 elseif (-not $Mode) {
     while ($true) {
         Write-Host ''
-        Write-Host '===== 流氓后台防复活（M3）====='
+        Write-Host '===== 流氓后台防复活（M4）====='
         Write-Host ' [1] 报告（只读）   [2] 清理（含证据导出）   [3] 更新基线   [4] 处置新增项（一键禁用）   [0] 退出'
         $sel = Read-Host '选择'
         switch ($sel) {
@@ -788,7 +865,7 @@ elseif (-not $Mode) {
     }
 }
 else {
-    Invoke-MainFlow -m $Mode -assumeYes ([bool]$Yes)
+    Invoke-MainFlow -m $Mode -assumeYes ([bool]$Yes) -groupFilter $Groups
 }
 
 Write-Log INFO '会话' '结束' $logPath
