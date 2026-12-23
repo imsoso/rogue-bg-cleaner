@@ -7,3 +7,6 @@ backups/
 desktop.ini
 Thumbs.db
 ~$*
+
+# 本地 agent 工作区（技能等个人工作流文件，不随仓库发布）
+.agents/
