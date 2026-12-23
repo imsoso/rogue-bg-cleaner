@@ -1,0 +1,9 @@
+# 运行产物：日志与删除前证据，不入库
+logs/
+backups/
+*.log
+
+# Windows 垃圾
+desktop.ini
+Thumbs.db
+~$*
