@@ -11,6 +11,10 @@
 
 [English](README.md) | **简体中文**
 
+<img src="docs/assets/demo-report.gif" alt="Report 模式实机演示" width="800"/>
+
+<sub>Report 模式实机演示：分组目标 → 四类自启面全量枚举 → 基线 diff → 档位漂移检测，全程只读。</sub>
+
 清掉百度网盘、夸克、WPS、QQ音乐这类软件不断复活的进程、服务、自启项——并且持续盯梢，它们一回来你就知道。
 
 </div>

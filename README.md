@@ -11,6 +11,10 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+<img src="docs/assets/demo-report.gif" alt="Report mode — live read-only sweep" width="800"/>
+
+<sub>Report mode on a real machine: grouped targets → four-surface autostart inventory → baseline diff → start-mode drift check. Read-only throughout.</sub>
+
 Kills the background processes / services / autostart entries that Chinese consumer
 software (Baidu Netdisk, Quark, WPS, QQ Music…) keeps resurrecting — then *watches*
 the system so you know the moment anything comes back.
