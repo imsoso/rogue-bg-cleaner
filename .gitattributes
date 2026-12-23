@@ -1,0 +1,9 @@
+# Encoding / line-ending conventions (see CONTRIBUTING.md)
+# bat/cmd: UTF-8 (no BOM) + CRLF. A leading BOM breaks cmd's first line.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+# ps1: UTF-8 with BOM (or pure ASCII) + CRLF. PowerShell 5.1 reads BOM-less files as ANSI.
+*.ps1  text eol=crlf
+*.md   text eol=lf
+*.json text eol=lf
+*.xml  text eol=lf

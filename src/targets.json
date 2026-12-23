@@ -1,0 +1,98 @@
+{
+  "meta": {
+    "version": 1,
+    "updatedAt": "2026-12-23"
+  },
+  "targets": [
+    {
+      "id": "baidu",
+      "category": "clean",
+      "notes": "百度网盘：主程序自检重建 Run 键（机制 1）；服务删除",
+      "items": [
+        { "type": "process", "match": "exact", "pattern": "BaiduNetdisk" },
+        { "type": "process", "match": "exact", "pattern": "BaiduNetdiskHost" },
+        { "type": "process", "match": "exact", "pattern": "kernelUpdate" },
+        { "type": "process", "match": "exact", "pattern": "YunDetectService" },
+        { "type": "process", "match": "exact", "pattern": "YunUtilityService" },
+        { "type": "service", "match": "prefix", "pattern": "BaiduNetdisk", "action": "delete" },
+        { "type": "runkey", "match": "exact", "pattern": "BaiduYunGuanjia", "scope": "HKCU" }
+      ]
+    },
+    {
+      "id": "quark",
+      "category": "clean",
+      "notes": "夸克：双保险 Run 键 + 计划任务（机制 2，同组一次全删）+ 隐藏每小时任务；重开即重建",
+      "items": [
+        { "type": "process", "match": "exact", "pattern": "Quark" },
+        { "type": "process", "match": "exact", "pattern": "QuarkCloudDrive" },
+        { "type": "process", "match": "exact", "pattern": "QuarkUpdater" },
+        { "type": "service", "match": "prefix", "pattern": "QuarkUpdater", "action": "delete" },
+        { "type": "runkey", "match": "prefix", "pattern": "QuarkUpdaterTaskUser", "scope": "HKCU" },
+        { "type": "task", "match": "prefix", "pattern": "\\QuarkUpdaterUser\\", "scope": "taskpath" }
+      ]
+    },
+    {
+      "id": "wps",
+      "category": "clean",
+      "notes": "WPS：taskkill 前提示保存文档；任务按名正则；wpscloudsvr 禁用不删",
+      "items": [
+        { "type": "process", "match": "regex", "pattern": "^(wps|et|wpp|wpspdf|wpscloudsvr|promecefpluginhost|ksolaunch|wpscenter|wpsupdate|wpsnotify|wpscloudlaunch)$" },
+        { "type": "task", "match": "regex", "pattern": "^(Wps|KSO|Kingsoft)", "scope": "taskname" },
+        { "type": "service", "match": "exact", "pattern": "wpscloudsvr", "action": "disable" }
+      ]
+    },
+    {
+      "id": "misc-revival",
+      "category": "clean",
+      "notes": "复发即清（重开/升级软件可能重建这些项）：QQMusic Run 键、LGHUB 托盘键、vmware-tray HKLM 键",
+      "items": [
+        { "type": "runkey", "match": "exact", "pattern": "QQMusic", "scope": "HKCU" },
+        { "type": "runkey", "match": "exact", "pattern": "LGHUB", "scope": "HKCU" },
+        { "type": "runkey", "match": "exact", "pattern": "vmware-tray.exe", "scope": "HKLM" }
+      ]
+    },
+    {
+      "id": "watch-drift",
+      "category": "watch",
+      "notes": "档位漂移检测：软件升级可能把 Manual/Disabled 改回 Auto；偏离期望即报告，脚本不主动处置。expected 省略的项只做归属标注（出现/变化走 diff）",
+      "items": [
+        { "type": "service", "match": "exact", "pattern": "GameInputRedistService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMAuthdService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMnetDHCP", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMware NAT Service", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VMUSBArbService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "VmwareAutostartService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "USBAppControl", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "WorkflowAppControl", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "BrYNSvc", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "LGHUBUpdaterService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "edgeupdate", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "edgeupdatem", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "MicrosoftEdgeElevationService", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "prefix", "pattern": "GoogleUpdater", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "InventorySvc", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "whesvc", "expected": { "startMode": "Manual" } },
+        { "type": "service", "match": "exact", "pattern": "DiagTrack", "expected": { "startMode": "Disabled", "state": "Stopped" } },
+        { "type": "service", "match": "exact", "pattern": "MapsBroker", "expected": { "startMode": "Disabled", "state": "Stopped" } },
+        { "type": "runkey", "match": "exact", "pattern": "GoogleDriveFS", "scope": "HKU\\.DEFAULT" },
+        { "type": "runkey", "match": "exact", "pattern": "GoogleDriveFS", "scope": "HKU\\S-1-5-18" },
+        { "type": "task", "match": "prefix", "pattern": "PlatformExperiencesHelper_", "scope": "taskname" },
+        { "type": "task", "match": "prefix", "pattern": "\\SoftLanding\\", "scope": "taskpath" }
+      ]
+    },
+    {
+      "id": "accepted-nocare",
+      "category": "accepted",
+      "notes": "不碰名单：基线记录现状，变化只信息性报告；Clean 绝不处置本组（IsolationSession 实际档位由 app 自管、会翻转）",
+      "items": [
+        { "type": "service", "match": "exact", "pattern": "WeType Management Service", "expected": { "startMode": "Auto", "state": "Running" } },
+        { "type": "service", "match": "exact", "pattern": "CodexSandboxService.OpenAI.Codex", "expected": { "startMode": "Auto", "state": "Running" } },
+        { "type": "service", "match": "exact", "pattern": "IsolationSession", "expected": { "startMode": "Manual", "state": "Stopped" } },
+        { "type": "service", "match": "exact", "pattern": "PcaSvc", "expected": { "startMode": "Auto", "state": "Running" } },
+        { "type": "service", "match": "exact", "pattern": "ElevocService", "expected": { "startMode": "Auto", "state": "Running" } }
+      ]
+    }
+  ],
+  "selfOwned": [],
+  "reserved": []
+}

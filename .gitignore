@@ -1,0 +1,13 @@
+# Runtime artifacts: audit logs and pre-deletion rollback evidence (machine-local)
+logs/
+backups/
+data/baseline.json
+*.log
+
+# Windows junk
+desktop.ini
+Thumbs.db
+~$*
+
+# Local agent workspace
+.agents/
