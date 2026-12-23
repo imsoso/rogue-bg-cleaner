@@ -1,7 +1,7 @@
 ﻿# ============================================================
 # 流氓后台防复活脚本 · 主逻辑
 # 设计与里程碑见 docs/开发文档.md；本文件必须 UTF-8 with BOM + CRLF（PS 5.1 硬规矩）
-# M1-M3 范围：targets.json 驱动 / Report 只读+快照+diff / Clean 证据导出 / SelfTest 回滚演练 / Disable 一键禁用新增项
+# M1-M4 范围：targets.json 驱动 / Report 只读+快照+diff+漂移检测 / Clean 证据导出 / SelfTest 回滚演练 / Disable 一键禁用新增项
 # 硬规矩：ps1 内操作服务一律 sc.exe（裸 sc 是 Set-Content 别名）
 # ============================================================
 #requires -Version 5.1
@@ -44,6 +44,8 @@ $script:redlineServicePatterns = @(
 )
 # Run 键红线（值名或数据子串匹配）
 $script:redlineRunKeyPatterns = @('RtkAudU', 'RtkAudio', 'Realtek', 'Dolby', 'AMD External')
+# 注（独立审核 B/C 项）：文档 §3.4 的「外壳与输入」7 项为进程/服务混合清单——其中服务类均 svchost 宿主、
+# 经下方 system 兜底规则等效保护，进程类不进入服务处置集合；代码级服务/Run 键红线名单即以上两组。
 # 全量枚举的 Run 键 scope 清单（§5：含 RunOnce/Policies/Wow6432Node/非常规 hive；reg=reg.exe 路径用于证据导出）
 $script:runScopes = @(
     @{ tag = 'HKCU\Run';          ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' }
@@ -92,6 +94,24 @@ function Test-Pattern {
         'regex'    { return ($Value -match $Pattern) }
         default    { return $false }
     }
+}
+
+# 红线终检（独立审核 P1-2）：动作层硬保护——Clean/Disable 执行破坏性动作前最后核对，
+# 防.targets.json 被改出含红线对象的配置（§3.4「代码层拒绝处置」的兑现）
+function Test-RedlineHit {
+    param([string]$kind, [string]$name, [string]$data)
+    if ($kind -eq 'service') {
+        foreach ($p in $script:redlineServicePatterns) {
+            if ($name -like ("*{0}*" -f $p)) { return ('服务名命中红线模式 {0}' -f $p) }
+        }
+    }
+    if ($kind -eq 'runkey') {
+        foreach ($p in $script:redlineRunKeyPatterns) {
+            if ($name -like ("*{0}*" -f $p)) { return ('键名命中红线模式 {0}' -f $p) }
+            if ($data -and $data -like ("*{0}*" -f $p)) { return ('键数据命中红线模式 {0}' -f $p) }
+        }
+    }
+    return ''
 }
 
 function Get-TargetGroups {
@@ -199,7 +219,13 @@ function Get-TargetMatches {
         }
         'runkey' {
             $scope  = if ($item.scope) { $item.scope } else { 'HKCU' }
-            $psPath = $script:scopeMap[$scope].ps
+            # scope 拼写校验（审核 P2）：无效 scope 静默无匹配会被误读为已卸载
+            $scopeRow = $script:scopeMap[$scope]
+            if (-not $scopeRow) {
+                Write-Log WARN ('{0}/{1}' -f $item.type, $item.pattern) ('scope 无效：{0}（有效：HKCU/HKLM/HKU\.DEFAULT/HKU\S-1-5-18）' -f $scope) '跳过'
+                return @()
+            }
+            $psPath = $scopeRow.ps
             if (-not (Test-Path $psPath)) { return @() }
             $key = Get-Item -Path $psPath
             return @($key.GetValueNames() | Where-Object { Test-Pattern -Value $_ -Match $item.match -Pattern $item.pattern } |
@@ -375,17 +401,19 @@ function New-Baseline {
     $doc = [pscustomobject]@{
         generatedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
         machine     = $env:COMPUTERNAME
-        generator   = 'MyTools 流氓后台防复活脚本 (M2)'
+        generator   = 'MyTools 流氓后台防复活脚本'
         items       = @($inv.items)
     }
-    ($doc | ConvertTo-Json -Depth 6) | Out-File -FilePath $path -Encoding utf8
+    # 无 BOM 落盘（审核 P2-1：PS 5.1 Out-File utf8 带 BOM，违反 json 仓库约定）
+    $jsonText = $doc | ConvertTo-Json -Depth 6
+    [IO.File]::WriteAllText($path, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
     Write-Log PASS 'baseline' '基线落盘' ('{0} 项 -> {1}' -f @($inv.items).Count, $path)
     Write-Host ('基线已写入：{0}（{1} 项）' -f $path, @($inv.items).Count)
 }
 
 # ---------- M3：基线 diff（新增/消失/变化）+ 一键禁用 ----------
-# 比对字段（§6：命令/档位/触发器/Hidden；不比 state 防按启停噪音）
-$script:diffFields = @('command', 'startMode', 'triggers', 'hidden')
+# 比对字段（§6：命令/档位/触发器/Hidden + 审核补充：值类型/delayed 标记；不比 state 防按启停噪音）
+$script:diffFields = @('command', 'startMode', 'triggers', 'hidden', 'valueKind', 'delayed')
 
 function Get-ItemIdentity {
     param($it)
@@ -515,11 +543,19 @@ function Invoke-DisableNewItems {
     $d = Get-DiffResult $inv
     if (-not $d) { Write-Host '无基线文件，先运行 [3] 更新基线。'; Write-Log WARN 'disable' '前置' '无基线'; return }
     # 只处置「新增」；可禁用类型：runkey（备份后删值）/ task（Disable 可逆）/ service（sc.exe disabled 可逆）；startup 只报
+    # 红线命中项直接剔除（审核 P1-2）；-Yes/'a' 自动处置只限无归属或 clean 组项——watch/accepted 标签项仅交互序号可及
     $cands = @()
     $n = 0
     foreach ($it in @($d.added)) {
         $n++
-        $cands += [pscustomobject]@{ no = $n; item = $it; disableable = ($it.kind -in @('runkey', 'task', 'service')) }
+        $rhit = Test-RedlineHit -kind $it.kind -name $it.name -data ([string]$it.command)
+        if ($rhit) {
+            Write-Log WARN ('disable/{0}/{1}' -f $it.kind, $it.name) '红线命中，剔除出处置候选' $rhit
+            continue
+        }
+        $cat = Get-GroupCategory -id $it.targetRef
+        $auto = ($it.kind -in @('runkey', 'task', 'service')) -and ((-not $it.targetRef) -or $cat -eq 'clean')
+        $cands += [pscustomobject]@{ no = $n; item = $it; disableable = ($it.kind -in @('runkey', 'task', 'service')); auto = $auto }
     }
     if ($cands.Count -eq 0) { Write-Host '无新增疑似自建项。'; Write-Log PASS 'disable' '检查' '无新增项'; return }
     Write-Host ''
@@ -527,19 +563,19 @@ function Invoke-DisableNewItems {
     foreach ($c in $cands) {
         $cmd = [string]$c.item.command
         if ($cmd.Length -gt 70) { $cmd = $cmd.Substring(0, 70) + '…' }
-        $how = if ($c.disableable) { '可禁用' } else { '仅报告（建议手动处理）' }
-        Write-Host ('  {0}. [{1}] {2}  {3}  <{4}>' -f $c.no, $c.item.kind, $c.item.name, $cmd, $how)
+        $how = if (-not $c.disableable) { '仅报告（建议手动处理）' } elseif ($c.auto) { '可自动禁用' } else { '可禁用（已知观察/接受项，仅序号选择可及）' }
+        Write-Host ('  {0}. [{1}] {2}  {3}  ({4})  <{5}>' -f $c.no, $c.item.kind, $c.item.name, $cmd, (Get-DiffItemTag $c.item), $how)
     }
     # 序号选择（用户 2026-12-23 决策：菜单序号选择）
     $picked = @()
     if ($assumeYes) {
-        $picked = @($cands | Where-Object { $_.disableable })
-        Write-Log WARN 'disable' '选择' '-Yes：处置全部可禁用新增项'
+        $picked = @($cands | Where-Object { $_.auto })
+        Write-Log WARN 'disable' '选择' ('-Yes：自动处置无归属/clean 组可禁用项 {0} 个（已知观察/接受项不在自动范围）' -f $picked.Count)
     } else {
-        $inp = (Read-Host '输入要禁用的序号（逗号分隔如 1,3；a=全部可禁用项；回车=取消）').Trim()
+        $inp = (Read-Host '输入要禁用的序号（逗号分隔如 1,3；a=全部自动可处置项；回车=取消）').Trim()
         if (-not $inp) { Write-Log INFO 'disable' '选择' '用户取消'; return }
         if ($inp -eq 'a') {
-            $picked = @($cands | Where-Object { $_.disableable })
+            $picked = @($cands | Where-Object { $_.auto })
         } else {
             foreach ($tok in ($inp -split '[,\s]+')) {
                 $num = 0
@@ -558,6 +594,9 @@ function Invoke-DisableNewItems {
 
 function Invoke-DisableItem {
     param($it)
+    # 红线终检（审核 P1-2）：动作层硬保护
+    $rhit = Test-RedlineHit -kind $it.kind -name $it.name -data ([string]$it.command)
+    if ($rhit) { Write-Log ERROR ('{0}/{1}' -f $it.kind, $it.name) '红线终检拒绝处置' $rhit; return }
     switch ($it.kind) {
         'runkey' {
             # Run 键无禁用语义：证据导出后删值，恢复靠证据重写（§6/§7）
@@ -648,6 +687,9 @@ function Show-Report {
 
 function Invoke-CleanItem {
     param($item, $m, [string]$groupId)
+    # 红线终检（审核 P1-2）：动作层硬保护——防 targets 配置被改出含红线对象的组合
+    $rhit = Test-RedlineHit -kind $item.type -name $m.Name -data ([string]$m.Data)
+    if ($rhit) { Write-Log ERROR ('{0}/{1}/{2}' -f $groupId, $item.type, $m.Name) '红线终检拒绝处置' $rhit; return }
     switch ($item.type) {
         'process' {
             try {
@@ -743,11 +785,16 @@ function Invoke-MainFlow {
             }
             # 分类纪律：只处置 clean 组；accepted/watch 组绝不进入清理（§3）
             $cleanGroups = @($groups | Where-Object { $_.category -eq 'clean' })
-            # -Groups：只清指定组（逗号分隔 id），供定向清理与验收使用
+            # -Groups：只清指定组（逗号分隔 id），供定向清理与验收使用；watch/accepted 组 id 非法，告警并忽略
             if ($groupFilter) {
                 $wanted = @($groupFilter -split '[,\s]+' | Where-Object { $_ })
                 $cleanGroups = @($cleanGroups | Where-Object { $wanted -contains $_.id })
-                Write-Log INFO 'clean' '组过滤' ('-Groups={0} → {1}' -f $groupFilter, (($cleanGroups | ForEach-Object { $_.id }) -join ','))
+                $matchedIds = @($cleanGroups | ForEach-Object { $_.id })
+                $missed = @($wanted | Where-Object { $_ -notin $matchedIds })
+                if ($missed.Count -gt 0) {
+                    Write-Log WARN 'clean' '组过滤' ('以下组不在 clean 类、已忽略：{0}' -f ($missed -join ','))
+                }
+                Write-Log INFO 'clean' '组过滤' ('-Groups={0} → {1}' -f $groupFilter, ($matchedIds -join ','))
             }
             foreach ($g in $cleanGroups) {
                 if (-not $assumeYes) {
@@ -842,8 +889,8 @@ foreach ($d in @($logDir, $backupRoot)) {
     if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
 }
 Write-Log INFO '会话' '启动' ('Mode={0} Yes={1} SelfTest={2} Admin={3} 日志={4}' -f $Mode, [bool]$Yes, [bool]$SelfTest, (Test-IsAdmin), $logPath)
-# 全局加载 targets（分类器反查与各流程共用）
-$script:allGroups = Get-TargetGroups
+# 全局加载 targets（分类器反查与各流程共用；@() 防单组展开成标量）
+$script:allGroups = @(Get-TargetGroups)
 
 if ($SelfTest) {
     Invoke-SelfTest

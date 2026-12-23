@@ -1,7 +1,7 @@
-﻿{
-    "generatedAt":  "2026-12-23 15:24:53",
+{
+    "generatedAt":  "2026-12-23 17:47:46",
     "machine":  "THINKSOK",
-    "generator":  "MyTools 流氓后台防复活脚本 (M2)",
+    "generator":  "MyTools 流氓后台防复活脚本",
     "items":  [
                   {
                       "kind":  "service",
@@ -371,8 +371,8 @@
                       "state":  "Ready",
                       "triggers":  "Daily",
                       "hidden":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "task",
@@ -382,8 +382,8 @@
                       "state":  "Ready",
                       "triggers":  "Daily",
                       "hidden":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "task",
@@ -393,8 +393,8 @@
                       "state":  "Ready",
                       "triggers":  "SessionStateChange",
                       "hidden":  false,
-                      "class":  "thirdparty",
-                      "targetRef":  ""
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
                   },
                   {
                       "kind":  "task",

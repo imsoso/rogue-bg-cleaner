@@ -76,7 +76,7 @@
         { "type": "service", "match": "exact", "pattern": "MapsBroker", "expected": { "startMode": "Disabled", "state": "Stopped" } },
         { "type": "runkey", "match": "exact", "pattern": "GoogleDriveFS", "scope": "HKU\\.DEFAULT" },
         { "type": "runkey", "match": "exact", "pattern": "GoogleDriveFS", "scope": "HKU\\S-1-5-18" },
-        { "type": "task", "match": "prefix", "pattern": "\\PlatformExperiencesHelper_", "scope": "taskpath" },
+        { "type": "task", "match": "prefix", "pattern": "PlatformExperiencesHelper_", "scope": "taskname" },
         { "type": "task", "match": "prefix", "pattern": "\\SoftLanding\\", "scope": "taskpath" }
       ]
     },
