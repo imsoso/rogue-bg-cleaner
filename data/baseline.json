@@ -1,5 +1,5 @@
 {
-    "generatedAt":  "2026-12-23 17:47:46",
+    "generatedAt":  "2026-12-23 18:55:10",
     "machine":  "THINKSOK",
     "generator":  "MyTools 流氓后台防复活脚本",
     "items":  [
@@ -332,7 +332,7 @@
                       "name":  "SecurityHealth",
                       "location":  "HKLM\\Run",
                       "command":  "C:\\WINDOWS\\system32\\SecurityHealthSystray.exe",
-                      "valueKind":  2,
+                      "valueKind":  "ExpandString",
                       "class":  "system",
                       "targetRef":  ""
                   },
@@ -341,7 +341,7 @@
                       "name":  "RtkAudUService",
                       "location":  "HKLM\\Run",
                       "command":  "\"C:\\WINDOWS\\System32\\DriverStore\\FileRepository\\realtekservice.inf_amd64_a85475520ce3a279\\RtkAudUService64.exe\" -background",
-                      "valueKind":  1,
+                      "valueKind":  "String",
                       "class":  "redline",
                       "targetRef":  ""
                   },
@@ -350,7 +350,7 @@
                       "name":  "GoogleDriveFS",
                       "location":  "HKU\\.DEFAULT\\Run",
                       "command":  "\"C:\\Program Files\\Google\\Drive File Stream\\135.0.1.0\\GoogleDriveFS.exe\" --startup_mode",
-                      "valueKind":  1,
+                      "valueKind":  "String",
                       "class":  "target",
                       "targetRef":  "watch-drift"
                   },
@@ -359,7 +359,7 @@
                       "name":  "GoogleDriveFS",
                       "location":  "HKU\\S-1-5-18\\Run",
                       "command":  "\"C:\\Program Files\\Google\\Drive File Stream\\135.0.1.0\\GoogleDriveFS.exe\" --startup_mode",
-                      "valueKind":  1,
+                      "valueKind":  "String",
                       "class":  "target",
                       "targetRef":  "watch-drift"
                   },
@@ -409,7 +409,18 @@
                   },
                   {
                       "kind":  "task",
-                      "name":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\ActionCenterRefreshForExpirationTask-{470d441c-c84e-4de2-83b0-70bfb73d8895}",
+                      "name":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\ActionCenterRefreshForExpirationTask-{d029d5c3-b4c0-49d3-b8fd-c98de60e2be4}",
+                      "location":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\",
+                      "command":  "",
+                      "state":  "Ready",
+                      "triggers":  "Time",
+                      "hidden":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
+                  },
+                  {
+                      "kind":  "task",
+                      "name":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\ActionCenterTriggerTask-128000000001627409-render-{7739a42c-0d6f-46e1-8851-01bd939b10d9}",
                       "location":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\",
                       "command":  "",
                       "state":  "Ready",
@@ -431,7 +442,18 @@
                   },
                   {
                       "kind":  "task",
-                      "name":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\SoftLandingRefreshForExpirationTask-{32ccd8b5-dab9-4f99-84de-1beb79dfec79}",
+                      "name":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\SoftLandingRefreshForExpirationTask-{dc3d0fb0-c314-420a-a048-17ebbc44e4d3}",
+                      "location":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\",
+                      "command":  "",
+                      "state":  "Ready",
+                      "triggers":  "Time",
+                      "hidden":  false,
+                      "class":  "target",
+                      "targetRef":  "watch-drift"
+                  },
+                  {
+                      "kind":  "task",
+                      "name":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\SoftLandingTriggerTask-128000000001615609-render-{f3200961-03be-4034-9293-059ea7a872f7}",
                       "location":  "\\SoftLanding\\S-1-5-21-2357659182-2111693866-2663463553-1001\\",
                       "command":  "",
                       "state":  "Ready",

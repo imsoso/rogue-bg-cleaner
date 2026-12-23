@@ -262,7 +262,8 @@ function Get-RunKeyInventory {
         $key = Get-Item -Path $s.ps
         foreach ($vn in $key.GetValueNames()) {
             $data = [string]$key.GetValue($vn)
-            $kind = $key.GetValueKind($vn)
+            # [string] 统一枚举标签：ConvertTo-Json 把 RegistryValueKind 枚举序列化成数字，与实时侧标签比较恒不等（轻审 P2）
+            $kind = [string]$key.GetValueKind($vn)
             # 反查 target 时映射回 scopeMap 词表（HKU 跨 hive 用完整 hive 名）
             $cleanScope = if ($s.tag.StartsWith('HKCU')) { 'HKCU' }
                 elseif ($s.tag.StartsWith('HKLM')) { 'HKLM' }
