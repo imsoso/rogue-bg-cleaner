@@ -74,6 +74,8 @@ Report          → anything NEW vs baseline? anything drifted to Auto?
 Disable         → interactively disable newly appeared items (reversible)
 ```
 
+**Netdisk one-click shortcut**: create a Windows shortcut to `流氓后台清理.bat` with arguments `-Mode Clean -Yes -Groups baidu,quark` — double-click it after using Baidu Netdisk / Quark to kill their background processes and autostart entries. Main programs and shell (right-click) extensions stay untouched.
+
 ## CLI reference
 
 ```text
