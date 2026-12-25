@@ -8,6 +8,8 @@ if %errorlevel% neq 0 (
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs -ArgumentList '%*'"
   exit /b
 )
+echo 注意：将结束百度网盘/夸克全部后台进程（含夸克浏览器），主程序与右键功能保留。
+echo.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0src\Cleanup.ps1" -Mode Clean -Yes -Groups baidu,quark
 echo.
 pause
