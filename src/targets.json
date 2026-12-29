@@ -42,12 +42,39 @@
       ]
     },
     {
+      "id": "evernote",
+      "category": "clean",
+      "notes": "印象笔记剪藏：结束常驻进程并移除用户启动文件夹快捷方式（不影响主程序手动使用）",
+      "items": [
+        { "type": "process", "match": "exact", "pattern": "EvernoteClipper" },
+        { "type": "startup", "match": "exact", "pattern": "EvernoteClipper.lnk" }
+      ]
+    },
+    {
+      "id": "brother",
+      "category": "clean",
+      "notes": "Brother 打印/扫描套件：杀后台监控进程、删多余开机监控自启，服务改回 Manual（保留按需打印/扫描）",
+      "items": [
+        { "type": "process", "match": "exact", "pattern": "BrLogRx" },
+        { "type": "process", "match": "exact", "pattern": "BrStMonW" },
+        { "type": "process", "match": "exact", "pattern": "iPSMonitor" },
+        { "type": "runkey", "match": "exact", "pattern": "I19A", "scope": "HKLM\\Wow6432" },
+        { "type": "runkey", "match": "exact", "pattern": "BrStsMon00", "scope": "HKLM\\Wow6432" },
+        { "type": "startup", "match": "exact", "pattern": "Brother iPSMonitor.lnk" },
+        { "type": "service", "match": "exact", "pattern": "USBAppControl", "action": "manual" },
+        { "type": "service", "match": "exact", "pattern": "WorkflowAppControl", "action": "manual" },
+        { "type": "service", "match": "exact", "pattern": "BrYNSvc", "action": "manual" }
+      ]
+    },
+    {
       "id": "misc-revival",
       "category": "clean",
-      "notes": "复发即清（12-23 已手工删；重开/升级可能重建）：QQMusic Run 键、LGHUB 托盘键、vmware-tray HKLM 键",
+      "notes": "复发即清（12-23 已手工删；重开/升级可能重建）：QQMusic/LGHUB/Gemini/NeatDM Run 键、vmware-tray HKLM 键",
       "items": [
         { "type": "runkey", "match": "exact", "pattern": "QQMusic", "scope": "HKCU" },
         { "type": "runkey", "match": "exact", "pattern": "LGHUB", "scope": "HKCU" },
+        { "type": "runkey", "match": "exact", "pattern": "Gemini", "scope": "HKCU" },
+        { "type": "runkey", "match": "exact", "pattern": "NeatDM", "scope": "HKCU" },
         { "type": "runkey", "match": "exact", "pattern": "vmware-tray.exe", "scope": "HKLM" }
       ]
     },

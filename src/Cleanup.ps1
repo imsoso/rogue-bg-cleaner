@@ -29,6 +29,7 @@ $script:baselinePath = Join-Path $repoRoot 'data\baseline.json'
 $script:scopeMap = @{
     'HKCU'         = @{ ps = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' }
     'HKLM'         = @{ ps = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKLM\Software\Microsoft\Windows\CurrentVersion\Run' }
+    'HKLM\Wow6432' = @{ ps = 'HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKLM\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Run' }
     'HKU\.DEFAULT' = @{ ps = 'Registry::HKEY_USERS\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKU\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Run' }
     'HKU\S-1-5-18' = @{ ps = 'Registry::HKEY_USERS\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run'; reg = 'HKU\S-1-5-18\Software\Microsoft\Windows\CurrentVersion\Run' }
 }
@@ -168,6 +169,16 @@ function Get-TargetTaskRef {
     return ''
 }
 
+function Get-TargetStartupRef {
+    param([string]$name)
+    foreach ($g in $script:allGroups) {
+        foreach ($i in @($g.items)) {
+            if ($i.type -eq 'startup' -and (Test-Pattern -Value $name -Match $i.match -Pattern $i.pattern)) { return $g.id }
+        }
+    }
+    return ''
+}
+
 function Get-ServiceClass {
     param($svc)
     foreach ($p in $script:redlineServicePatterns) {
@@ -250,6 +261,19 @@ function Get-TargetMatches {
                     Test-Pattern -Value $v -Match $item.match -Pattern $item.pattern
                 } | Select-Object @{ n = 'Ref'; e = { $_ } }, @{ n = 'Name'; e = { $_.TaskName } })
         }
+        'startup' {
+            $dirs = @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup'))
+            $hits = @()
+            foreach ($dir in $dirs) {
+                if (-not (Test-Path $dir)) { continue }
+                foreach ($f in @(Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue)) {
+                    if (Test-Pattern -Value $f.Name -Match $item.match -Pattern $item.pattern) {
+                        $hits += [pscustomobject]@{ Ref = $f; Name = $f.Name; FullName = $f.FullName; Dir = $dir }
+                    }
+                }
+            }
+            return @($hits)
+        }
     }
     return @()
 }
@@ -265,8 +289,9 @@ function Get-RunKeyInventory {
             # [string] 统一枚举标签：ConvertTo-Json 把 RegistryValueKind 枚举序列化成数字，与实时侧标签比较恒不等（轻审 P2）
             $kind = [string]$key.GetValueKind($vn)
             # 反查 target 时映射回 scopeMap 词表（HKU 跨 hive 用完整 hive 名）
-            $cleanScope = if ($s.tag.StartsWith('HKCU')) { 'HKCU' }
-                elseif ($s.tag.StartsWith('HKLM')) { 'HKLM' }
+            $cleanScope = if ($s.tag.StartsWith('HKCU\Run')) { 'HKCU' }
+                elseif ($s.tag -eq 'HKLM\Wow6432\Run') { 'HKLM\Wow6432' }
+                elseif ($s.tag.StartsWith('HKLM\Run')) { 'HKLM' }
                 elseif ($s.tag.StartsWith('HKU\.DEFAULT')) { 'HKU\.DEFAULT' }
                 elseif ($s.tag.StartsWith('HKU\S-1-5-18')) { 'HKU\S-1-5-18' }
                 else { '' }
@@ -345,7 +370,9 @@ function Get-StartupFolderInventory {
             } else {
                 $target = $f.FullName
             }
-            $out += [pscustomobject]@{ kind = 'startup'; name = $f.Name; location = $dir; command = $target; class = 'thirdparty'; targetRef = '' }
+            $ref = Get-TargetStartupRef -name $f.Name
+            $class = if ($ref) { 'target' } else { 'thirdparty' }
+            $out += [pscustomobject]@{ kind = 'startup'; name = $f.Name; location = $dir; command = $target; class = $class; targetRef = $ref }
         }
     }
     return @($out)
@@ -671,6 +698,7 @@ function Show-Report {
                         Write-Host ('  Run键 [{0}]  {1} = {2}' -f $m.Scope, $m.Name, $d)
                     }
                     'task'    { Write-Host ('  任务  {0}{1}  [{2}]' -f $m.Ref.TaskPath, $m.Ref.TaskName, $m.Ref.State) }
+                    'startup' { Write-Host ('  启动项 {0}  ({1})' -f $m.Name, $m.Dir) }
                 }
                 Write-Log INFO ('{0}/{1}/{2}' -f $g.id, $item.type, $m.Name) '枚举' '命中'
             }
@@ -713,13 +741,14 @@ function Invoke-CleanItem {
         'runkey' {
             $scope = if ($item.scope) { $item.scope } else { 'HKCU' }
             $map   = $script:scopeMap[$scope]
+            $scopeTag = $scope -replace '\\', '_'
             $base  = Get-SafeFileName $m.Name
             Ensure-EvidenceDir
             # 证据 1：整键 reg export（reg.exe 只能整键导出）
-            $regFile = Join-Path $script:evidenceDir ('runkey-{0}-{1}.reg' -f $scope, $base)
+            $regFile = Join-Path $script:evidenceDir ('runkey-{0}-{1}.reg' -f $scopeTag, $base)
             $null = reg export $map.reg $regFile /y 2>&1
             # 证据 2：单值名/类型/数据（DATA= 行是回滚依据）
-            $txtFile = Join-Path $script:evidenceDir ('runkey-{0}-{1}.txt' -f $scope, $base)
+            $txtFile = Join-Path $script:evidenceDir ('runkey-{0}-{1}.txt' -f $scopeTag, $base)
             @("KEY=$($map.reg)", "NAME=$($m.Name)", "TYPE=$($m.ValueKind)", "DATA=$($m.Data)") |
                 Out-File -FilePath $txtFile -Encoding utf8
             Write-Log INFO ('{0}/runkey/{1}' -f $groupId, $m.Name) '删除 Run 键值' ("evidence={0}" -f $txtFile)
@@ -728,6 +757,18 @@ function Invoke-CleanItem {
                 Write-Log INFO $m.Name 'Remove-ItemProperty' 'OK'
             } catch {
                 Write-Log ERROR $m.Name 'Remove-ItemProperty' $_.Exception.Message
+            }
+        }
+        'startup' {
+            Ensure-EvidenceDir
+            $bak = Join-Path $script:evidenceDir ('startup-{0}' -f (Get-SafeFileName $m.Name))
+            Copy-Item -LiteralPath $m.FullName -Destination $bak -Force -ErrorAction SilentlyContinue
+            Write-Log INFO ('{0}/startup/{1}' -f $groupId, $m.Name) '备份并删除启动文件夹项' ("evidence={0}" -f $bak)
+            try {
+                Remove-Item -LiteralPath $m.FullName -Force -ErrorAction Stop
+                Write-Log INFO $m.Name 'Remove-Item' 'OK'
+            } catch {
+                Write-Log ERROR $m.Name 'Remove-Item' $_.Exception.Message
             }
         }
         'service' {
@@ -746,6 +787,9 @@ function Invoke-CleanItem {
             if ($action -eq 'disable') {
                 $out = sc.exe config $name start= disabled 2>&1
                 Write-Log INFO $name 'sc.exe config start= disabled' ($out -join ' ')
+            } elseif ($action -eq 'manual') {
+                $out = sc.exe config $name start= demand 2>&1
+                Write-Log INFO $name 'sc.exe config start= demand' ($out -join ' ')
             } else {
                 $out = sc.exe delete $name 2>&1
                 Write-Log INFO $name 'sc.exe delete' ($out -join ' ')
@@ -756,8 +800,8 @@ function Invoke-CleanItem {
 
 function Invoke-CleanGroup {
     param($group, [bool]$assumeYes)
-    # 固定顺序：先杀进程防自检重建（机制 1）→ 任务 → Run 键 → 服务
-    foreach ($t in @('process', 'task', 'runkey', 'service')) {
+    # 固定顺序：先杀进程防自检重建（机制 1）→ 任务 → Run 键 → 启动文件夹 → 服务
+    foreach ($t in @('process', 'task', 'runkey', 'startup', 'service')) {
         foreach ($item in @($group.items | Where-Object { $_.type -eq $t })) {
             # 同上：调用点强制 @() 防单元素展开（否则 .Count 为 $null）
             $ms = @(Get-TargetMatches $item)
