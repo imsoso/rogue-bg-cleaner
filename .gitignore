@@ -2,6 +2,7 @@
 logs/
 backups/
 *.log
+data/baseline.json
 
 # Windows 垃圾
 desktop.ini
