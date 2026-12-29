@@ -233,7 +233,7 @@ function Get-TargetMatches {
             # scope 拼写校验（审核 P2）：无效 scope 静默无匹配会被误读为已卸载
             $scopeRow = $script:scopeMap[$scope]
             if (-not $scopeRow) {
-                Write-Log WARN ('{0}/{1}' -f $item.type, $item.pattern) ('scope 无效：{0}（有效：HKCU/HKLM/HKU\.DEFAULT/HKU\S-1-5-18）' -f $scope) '跳过'
+                Write-Log WARN ('{0}/{1}' -f $item.type, $item.pattern) ('scope 无效：{0}（有效：HKCU/HKLM/HKLM\Wow6432/HKU\.DEFAULT/HKU\S-1-5-18）' -f $scope) '跳过'
                 return @()
             }
             $psPath = $scopeRow.ps
@@ -289,9 +289,9 @@ function Get-RunKeyInventory {
             # [string] 统一枚举标签：ConvertTo-Json 把 RegistryValueKind 枚举序列化成数字，与实时侧标签比较恒不等（轻审 P2）
             $kind = [string]$key.GetValueKind($vn)
             # 反查 target 时映射回 scopeMap 词表（HKU 跨 hive 用完整 hive 名）
-            $cleanScope = if ($s.tag.StartsWith('HKCU\Run')) { 'HKCU' }
+            $cleanScope = if ($s.tag -eq 'HKCU\Run') { 'HKCU' }
                 elseif ($s.tag -eq 'HKLM\Wow6432\Run') { 'HKLM\Wow6432' }
-                elseif ($s.tag.StartsWith('HKLM\Run')) { 'HKLM' }
+                elseif ($s.tag -eq 'HKLM\Run') { 'HKLM' }
                 elseif ($s.tag.StartsWith('HKU\.DEFAULT')) { 'HKU\.DEFAULT' }
                 elseif ($s.tag.StartsWith('HKU\S-1-5-18')) { 'HKU\S-1-5-18' }
                 else { '' }
@@ -582,7 +582,18 @@ function Invoke-DisableNewItems {
             continue
         }
         $cat = Get-GroupCategory -id $it.targetRef
-        $auto = ($it.kind -in @('runkey', 'task', 'service')) -and ((-not $it.targetRef) -or $cat -eq 'clean')
+        $isManualTarget = $false
+        if ($it.kind -eq 'service' -and $cat -eq 'clean') {
+            foreach ($g in @($script:allGroups | Where-Object { $_.id -eq $it.targetRef })) {
+                foreach ($ti in @($g.items)) {
+                    if ($ti.type -eq 'service' -and (Test-Pattern -Value $it.name -Match $ti.match -Pattern $ti.pattern) -and $ti.action -eq 'manual') {
+                        $isManualTarget = $true; break
+                    }
+                }
+                if ($isManualTarget) { break }
+            }
+        }
+        $auto = ($it.kind -in @('runkey', 'task', 'service')) -and ((-not $it.targetRef) -or $cat -eq 'clean') -and (-not $isManualTarget)
         $cands += [pscustomobject]@{ no = $n; item = $it; disableable = ($it.kind -in @('runkey', 'task', 'service')); auto = $auto }
     }
     if ($cands.Count -eq 0) { Write-Host '无新增疑似自建项。'; Write-Log PASS 'disable' '检查' '无新增项'; return }
@@ -761,9 +772,15 @@ function Invoke-CleanItem {
         }
         'startup' {
             Ensure-EvidenceDir
-            $bak = Join-Path $script:evidenceDir ('startup-{0}' -f (Get-SafeFileName $m.Name))
-            Copy-Item -LiteralPath $m.FullName -Destination $bak -Force -ErrorAction SilentlyContinue
-            Write-Log INFO ('{0}/startup/{1}' -f $groupId, $m.Name) '备份并删除启动文件夹项' ("evidence={0}" -f $bak)
+            $scopeTag = if ($m.Dir -eq [Environment]::GetFolderPath('CommonStartup')) { 'common' } else { 'user' }
+            $bak = Join-Path $script:evidenceDir ('startup-{0}-{1}' -f $scopeTag, (Get-SafeFileName $m.Name))
+            try {
+                Copy-Item -LiteralPath $m.FullName -Destination $bak -Force -ErrorAction Stop
+            } catch {
+                Write-Log ERROR ('{0}/startup/{1}' -f $groupId, $m.Name) '备份失败，中止删除' $_.Exception.Message
+                return
+            }
+            Write-Log INFO ('{0}/startup/{1}' -f $groupId, $m.Name) ('备份并删除启动文件夹项（dir={0}）' -f $m.Dir) ("evidence={0}" -f $bak)
             try {
                 Remove-Item -LiteralPath $m.FullName -Force -ErrorAction Stop
                 Write-Log INFO $m.Name 'Remove-Item' 'OK'
@@ -773,6 +790,11 @@ function Invoke-CleanItem {
         }
         'service' {
             $name = $m.Name
+            $action = if ($item.action) { $item.action } else { 'delete' }
+            if ($action -notin @('delete', 'disable', 'manual')) {
+                Write-Log ERROR ('{0}/service/{1}' -f $groupId, $name) ('未知处置动作={0}，跳过' -f $action) ''
+                return
+            }
             $safe = Get-SafeFileName $name
             Ensure-EvidenceDir
             # 证据：qc（重建依据）+ query + qfailure（失败动作不在 qc 输出内）；一律 sc.exe
@@ -780,7 +802,6 @@ function Invoke-CleanItem {
             sc.exe qc $name       | Out-File -FilePath $qc -Encoding utf8
             sc.exe query $name    | Out-File -FilePath (Join-Path $script:evidenceDir ('svc-{0}.query.txt' -f $safe)) -Encoding utf8
             sc.exe qfailure $name | Out-File -FilePath (Join-Path $script:evidenceDir ('svc-{0}.qfailure.txt' -f $safe)) -Encoding utf8
-            $action = if ($item.action) { $item.action } else { 'delete' }
             Write-Log INFO ('{0}/service/{1}' -f $groupId, $name) ('处置动作={0}' -f $action) ("evidence={0}" -f $qc)
             $null = sc.exe stop $name 2>&1
             Start-Sleep -Seconds 1
@@ -799,20 +820,13 @@ function Invoke-CleanItem {
 }
 
 function Invoke-CleanGroup {
-    param($group, [bool]$assumeYes)
+    param($group, [bool]$assumeYes = $true)
     # 固定顺序：先杀进程防自检重建（机制 1）→ 任务 → Run 键 → 启动文件夹 → 服务
     foreach ($t in @('process', 'task', 'runkey', 'startup', 'service')) {
         foreach ($item in @($group.items | Where-Object { $_.type -eq $t })) {
             # 同上：调用点强制 @() 防单元素展开（否则 .Count 为 $null）
             $ms = @(Get-TargetMatches $item)
             foreach ($m in $ms) {
-                if (-not $assumeYes) {
-                    $r = Read-Host ('  执行 {0} {1} ? (y=执行 / n=跳过)' -f $t, $m.Name)
-                    if ($r -ne 'y') {
-                        Write-Log WARN ('{0}/{1}/{2}' -f $group.id, $t, $m.Name) '清理' '用户跳过'
-                        continue
-                    }
-                }
                 Invoke-CleanItem -item $item -m $m -groupId $group.id
             }
         }
