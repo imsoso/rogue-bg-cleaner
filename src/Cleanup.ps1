@@ -842,18 +842,17 @@ function Invoke-MainFlow {
                 Write-Log INFO 'clean' '组过滤' ('-Groups={0} → {1}' -f $groupFilter, ($matchedIds -join ','))
             }
             foreach ($g in $cleanGroups) {
-                if (-not $assumeYes) {
-                    $r = Read-Host ('清理组 [{0}] {1} ? (y/N)' -f $g.id, $g.notes)
-                    if ($r -ne 'y') {
-                        Write-Log INFO $g.id '清理' '用户跳过'
-                        continue
+                if ($g.id -eq 'wps' -and -not $assumeYes) {
+                    $wpsDocs = @(Get-Process -Name 'wps', 'et', 'wpp', 'wpspdf' -ErrorAction SilentlyContinue)
+                    if ($wpsDocs.Count -gt 0) {
+                        $r = Read-Host '检测到 WPS 文档进程运行中，请确认文档已保存（y=继续清理 WPS / 其他=仅跳过 WPS 组）'
+                        if ($r -ne 'y') {
+                            Write-Log INFO $g.id '清理' '用户跳过（WPS 文档进程运行中）'
+                            continue
+                        }
                     }
                 }
-                if ($g.id -eq 'wps' -and -not $assumeYes) {
-                    # taskkill 有未保存数据丢失风险，保留基础脚本的确认提示
-                    Read-Host 'WPS 组：请确认文档已保存，回车继续（Ctrl+C 取消）' | Out-Null
-                }
-                Invoke-CleanGroup -group $g -assumeYes $assumeYes
+                Invoke-CleanGroup -group $g -assumeYes $true
             }
             Write-Host ('清理完成。日志：{0}' -f $logPath)
         }
@@ -944,7 +943,7 @@ elseif (-not $Mode) {
     while ($true) {
         Write-Host ''
         Write-Host '===== 流氓后台防复活（M4）====='
-        Write-Host ' [1] 报告（只读）   [2] 清理（含证据导出）   [3] 更新基线   [4] 处置新增项（一键禁用）   [0] 退出'
+        Write-Host ' [1] 报告（只读）   [2] 一键清理（含证据导出）   [3] 更新基线   [4] 处置新增项（一键禁用）   [0] 退出'
         $sel = Read-Host '选择'
         switch ($sel) {
             '1' { Invoke-MainFlow -m 'Report' -assumeYes $false }
